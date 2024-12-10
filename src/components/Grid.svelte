@@ -21,6 +21,9 @@
         <div on:click={emptyTube} id="empty">
             Empty the TUBE
         </div>
+        <div on:click={sendToTube} id="empty">
+            Send to the TUBE
+        </div>
     </div>
 </div>
 <script>
@@ -35,13 +38,14 @@
     let isColumnDelete;
     let state;
 
-    const updateState = async () => {
+    const updateState = async (write_state) => {
         await fetch("http://localhost:4321/api/updateState", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
             },
             body: JSON.stringify({
+                write_state: write_state,
                 state
             })
         });
@@ -62,7 +66,7 @@
     stateStore.subscribe(async (value) => {
         state = value;
         if (state.length > 0) {
-            await updateState();
+            await updateState(false);
 
         }
     });
@@ -101,6 +105,10 @@
 
     const emptyColumn = async () => {
         isColumnDeleteStore.set(!isColumnDelete);
+    }
+
+    const sendToTube = async () => {
+        await updateState(true);
     }
 
     

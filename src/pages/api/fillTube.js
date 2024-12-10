@@ -14,7 +14,13 @@ export async function POST({request}) {
             state.push(col);
         }
   
-        fs.writeFileSync("public/state.json", JSON.stringify(state));
+        // Read the current state from the file
+        let saved_state = JSON.parse(fs.readFileSync('public/state.json', 'utf8'));
+
+        // Update the state with the new state
+        saved_state["state"] = state;
+
+        fs.writeFileSync("public/state.json", JSON.stringify(saved_state));
         return new Response("Updated state", { status: 200 });
   
       }
