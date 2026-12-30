@@ -36,7 +36,8 @@ function process() {
 }
 function finish(r) {
   frame = new Uint8Array(r.idx); result = r; busy = false;
-  build.sim.goal.set(frame); build.sim.dirty = true; autoSave();
+  build.sim.goal.set(frame); build.sim.dirty = true; if (build.on) { build.playing = false; build.fresh = true; if (build.startNext) { build.startNext = false; restart(); build.fresh = false; build.playing = true; } playLabel(); } // a new picture waits for a press
+  autoSave();
   if (build.on) loop();
   paint300(); draw(); showMap();
   if (queued) { queued = false; process(); } else $('busy').classList.remove('on');
@@ -55,7 +56,7 @@ function prepared() {
   g.drawImage(srcCanvas, -srcCanvas.width / 2, -srcCanvas.height / 2); g.restore();
   return g.getImageData(0, 0, W, H);
 }
-function setSource(canvas, name) { srcCanvas = canvas; srcName = name; process(); }
+function setSource(canvas, name) { emptyUI(false); srcCanvas = canvas; srcName = name; process(); const o = $('orig'), g = o.getContext('2d'); g.clearRect(0, 0, o.width, o.height); g.drawImage(canvas, 0, 0, o.width, o.height); }
 function loadFile(file) {
   if (!file) return;
   const url = URL.createObjectURL(file), im = new Image();
@@ -63,15 +64,12 @@ function loadFile(file) {
     const m = 1200 / Math.max(im.naturalWidth, im.naturalHeight), s = Math.min(1, m);
     const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * s); c.height = Math.round(im.naturalHeight * s);
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
-    S.rot = 0; setSource(c, (file.name || 'photo').replace(/\.[^.]+$/, '')); store();
+    S.rot = 0; const name = (file.name || 'photo').replace(/\.[^.]+$/, ''); setSource(c, name); store(); keepPhoto(c, name);
   };
   im.onerror = () => { URL.revokeObjectURL(url); toast("That file didn't open as a picture. HEIC photos may need to be exported as JPEG first."); };
   im.src = url;
 }
 function thumbOf(c) { const t = document.createElement('canvas'); t.width = 75; t.height = 100; const g = t.getContext('2d'); const s = Math.max(75 / c.width, 100 / c.height); g.drawImage(c, (75 - c.width * s) / 2, (100 - c.height * s) / 2, c.width * s, c.height * s); return t; }
-const SAMPLES = Samples;
-$('samples').innerHTML = SAMPLES.map((s, i) => `<button data-i="${i}" aria-label="Load sample ${s[0]}"><span>${s[0]}</span></button>`).join('');
-[...$('samples').children].forEach((b, i) => { b.prepend(thumbOf(SAMPLES[i][1])); b.onclick = () => { S.rot = 0; setSource(SAMPLES[i][1], 'sample-' + SAMPLES[i][0].toLowerCase()); }; });
 
 /* ---------- screen image + view ---------- */
 const RGB = PAL.map(p => p.rgb), EMPTY_I = RGB.length; RGB.push([24, 25, 30]); // an empty slot in build mode
@@ -244,7 +242,7 @@ async function renderGallery() {
     const c = frameThumb(new Uint8Array(it.idx), it.w || 300, it.h || 400); b.appendChild(c); const s = document.createElement('span'); s.textContent = it.name; b.appendChild(s);
     let hold; b.onpointerdown = () => { hold = setTimeout(() => { hold = 'x'; delFrame(it); }, 650); };
     b.onpointerup = b.onpointerleave = () => { if (hold !== 'x') clearTimeout(hold); };
-    b.onclick = () => { if (hold === 'x') { hold = null; return; } openFrame(it); };
+    b.onclick = () => { if (hold === 'x') hold = null; };
     el.appendChild(b); });
 }
 function delFrame(it) { if (!db) return; tx('readwrite').delete(it.id).onsuccess = () => { renderGallery(); toast('Deleted ' + it.name); }; }
@@ -257,6 +255,21 @@ function openFrame(it) {
   frame = new Uint8Array(it.idx); result = { clusters: it.clusters || [], count: countOf(frame) }; paint300(); draw(); showMap();
 }
 function countOf(f) { const c = new Array(PAL.length).fill(0); f.forEach(v => c[v]++); return c; }
+// every photo you import is kept here; the build picks one of these at random, never a sample
+async function keepPhoto(canvas, name) {
+  if (!db) return; const items = await all(); if (items.some(it => it.name === name)) return;
+  if (items.length >= 40) { toast('Your photos hold 40. Press and hold one to remove it.'); return; }
+  const c = document.createElement('canvas'), m = Math.min(1, 800 / Math.max(canvas.width, canvas.height)); c.width = Math.round(canvas.width * m); c.height = Math.round(canvas.height * m);
+  c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
+  c.toBlob(blob => { tx('readwrite').put({ id: Date.now(), name, w: W, h: H, idx: frame.slice().buffer, src: blob }).onsuccess = () => renderGallery(); }, 'image/jpeg', .85);
+}
+function openPhoto(it) { return new Promise(res => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); S.rot = 0; setSource(c, it.name); res(true); }; im.onerror = () => res(false); im.src = URL.createObjectURL(it.src); }); }
+async function randomPhoto(start) {
+  const items = (await all()).filter(it => it.src); if (!items.length) { emptyUI(true); return false; }
+  const pool = items.length > 1 ? items.filter(it => it.name !== srcName) : items, it = pool[Math.floor(Math.random() * pool.length)];
+  build.startNext = !!start; return openPhoto(it);
+}
+function emptyUI(on) { $('empty').hidden = !on; $('origbox').hidden = on; $('play').disabled = on; $('rush').disabled = on; $('skip').disabled = on; }
 $('save').onclick = async () => {
   if (!db) return toast("This browser isn't letting the page save frames.");
   const items = await all(); if (items.length >= 24) return toast('The gallery holds 24 frames. Press and hold one to delete it.');
@@ -290,11 +303,11 @@ $('dlrow').onclick = async e => {
 $('copyh').onclick = async () => { try { await navigator.clipboard.writeText(cHeader()); toast('C array copied (' + Pipe.pack4(frame).length.toLocaleString() + ' bytes).'); } catch (e) { toast("Copy isn't allowed here."); } };
 
 /* ---------- build mode: balls into the screen ---------- */
-const build = { on: false, sim: new Anim.Sim(W, H), st: Anim.STRATEGIES[1], playing: true, speed: 4, ghost: true, view: new Uint8Array(W * H), last: 0 };
+const build = { on: false, sim: new Anim.Sim(W, H), st: Anim.STRATEGIES[1], playing: false, speed: 4, slow: 4, fast: 200, ghost: true, view: new Uint8Array(W * H), last: 0 };
 const RATE_UI = [ // [key, label, min, max, step, unit]
-  ['dispense', 'Balls per second', 1, 30, 0.5, '/s'], ['dispensers', 'Dispensers', 1, 10, 1, ''], ['mistake', 'Mistakes', 0, 10, 0.5, '%'],
+  ['dispense', 'Balls per second', 1, 30, 0.5, '/s'], ['dispensers', 'Dispensers', 1, 10, 1, ''], ['mistake', 'Mistakes', 0, 5, 0.05, '%'],
   ['camera', 'Camera check', 0.2, 5, 0.1, 's'], ['travel', 'Shuttle trip', 0.5, 10, 0.5, 's'], ['emptyCol', 'Empty a column', 0.5, 6, 0.5, 's']];
-try { Object.assign(build.sim.rates, JSON.parse(localStorage.getItem('pix8.rates') || '{}')); } catch (e) {}
+try { const r = JSON.parse(localStorage.getItem('pix8.rates') || '{}'); if (!localStorage.getItem('pix8.rareV1')) { delete r.mistake; localStorage.setItem('pix8.rareV1', '1'); } Object.assign(build.sim.rates, r); } catch (e) {}
 $('strat').innerHTML = Anim.STRATEGIES.map(st => `<button data-v="${st.id}" aria-pressed="${st === build.st}">${st.name}</button>`).join('');
 $('rates').innerHTML = RATE_UI.map(([k, l, mn, mx, st, u]) => `<div class="ctl"><label for="r-${k}">${l}</label><input type="range" id="r-${k}" min="${mn}" max="${mx}" step="${st}" value="${build.sim.rates[k]}"><output id="o-${k}">${build.sim.rates[k]}${u}</output></div>`).join('');
 RATE_UI.forEach(([k, , , , , u]) => { const el = $('r-' + k); el.oninput = () => { build.sim.rates[k] = +el.value; $('o-' + k).textContent = el.value + u; try { localStorage.setItem('pix8.rates', JSON.stringify(build.sim.rates)); } catch (e) {} estimates(); }; });
@@ -313,10 +326,19 @@ function restart() {
   $('mpanel').hidden = !(build.on && build.st.shuttle); fit(); estimates(); paint300(); draw(); loop();
 }
 function rngSeed(seed) { let s = seed; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
-$('play').onclick = () => { build.playing = !build.playing; $('play').textContent = build.playing ? 'Pause' : 'Play'; loop(); };
+// a build only starts when you press Start build or Rebuild; it then plays slowly by itself, and Rush speeds it up
+function playLabel() { const sim = build.sim; $('play').textContent = build.playing ? 'Pause' : sim.done() && sim.placed ? 'Next picture' : sim.placed ? 'Resume' : 'Start build';
+  $('rush').textContent = build.speed >= build.fast ? 'Slow down' : 'Rush'; }
+$('play').onclick = () => { const sim = build.sim; if (!build.playing && sim.done() && sim.placed) { randomPhoto(true); return; } if (!build.playing && (sim.done() || build.fresh)) { restart(); build.fresh = false; } build.playing = !build.playing; playLabel(); loop(); };
+$('skip').onclick = () => { // jump 10% further into the build, then carry on as before
+  const sim = build.sim, st = build.st; if (sim.done()) return; if (build.fresh) { restart(); build.fresh = false; }
+  const need = Math.ceil(sim.goal.length / 10), target = sim.placed + need; sim.animate = false; let n = 0;
+  while (!sim.done() && sim.placed < target && n++ < 3e5) st.tick(sim, 1);
+  for (const b of sim.falling) sim.land(b.x, b.row, b.c); sim.falling = []; paint300(); draw(); hud(); playLabel(); };
+$('rush').onclick = () => { build.speed = build.speed >= build.fast ? build.slow : build.fast; spd.value = Math.log10(build.speed); $('speedv').textContent = sayX(build.speed); playLabel(); loop(); };
 $('restart').onclick = restart;
 $('step').onclick = () => { // run until the machine moves on to its next stage, then pause
-  const sim = build.sim, st = build.st, from = st.stage; build.playing = false; $('play').textContent = 'Play'; sim.animate = true;
+  const sim = build.sim, st = build.st, from = st.stage; build.playing = false; build.fresh = false; playLabel(); sim.animate = true;
   let n = 0; while (!sim.done() && st.stage === from && n++ < 4e5) st.tick(sim, 0.02);
   if (from === st.stage) { n = 0; while (!sim.done() && n++ < 4e5 && st.stage === from) st.tick(sim, 0.02); }
   for (const b of sim.falling) sim.land(b.x, b.row, b.c); sim.falling = []; paint300(); draw(); hud(); };
@@ -359,6 +381,7 @@ function loop() {
       for (let t = 0; t < total; t += step) build.st.tick(sim, Math.min(step, total - t)); }
     if (sim.dirty || sim.falling.length || build.st.overlay) { sim.dirty = false; paint300(); draw(); }
     hud();
+    if (build.playing && sim.done()) { build.playing = false; playLabel(); }
     if (build.playing && !done) raf = requestAnimationFrame(f);
   };
   raf = requestAnimationFrame(f);
@@ -366,11 +389,13 @@ function loop() {
 estimates();
 
 /* ---------- widget frame: the 60x80 scale model the iPhone widget shows ---------- */
-function widgetFrame() { // the picture at one fifth size, as the iPhone widget shows it
-  const ww = Math.round(W / 5), wh = Math.round(H / 5), c = document.createElement('canvas'); c.width = ww; c.height = wh; const g = c.getContext('2d');
+function widgetFrame() { // the picture at up to 160 dots a side; the widget build shrinks it if many photos need the room
+  const k = Math.min(1, 160 / Math.max(W, H)), ww = Math.round(W * k), wh = Math.round(H * k), c = document.createElement('canvas'); c.width = ww; c.height = wh; const g = c.getContext('2d');
   g.imageSmoothingQuality = 'high'; g.drawImage(prepared300(), 0, 0, ww, wh);
   const r = Pipe.run(g.getImageData(0, 0, ww, wh).data, ww, wh, opts());
-  return { name: srcName.replace(/[^\w ]/g, '').slice(0, 20) || 'photo', w: ww, h: wh, d: Array.from(r.idx).join('') };
+  const pc = document.createElement('canvas'); pc.width = 24; pc.height = 24; const pg = pc.getContext('2d'); pg.drawImage(prepared300(), 0, 0, 24, 24);
+  const px = pg.getImageData(0, 0, 24, 24).data; let o = ''; for (let i = 0; i < px.length; i += 4) o += [px[i], px[i + 1], px[i + 2]].map(v => v.toString(16).padStart(2, '0')).join('');
+  return { name: srcName.replace(/[^\w ]/g, '').slice(0, 20) || 'photo', w: ww, h: wh, d: Array.from(r.idx).join(''), o }; // o: the original photo at 24x24, for the widget's preview
 }
 $('copyw').onclick = async () => {
   if (!srcCanvas) return;
@@ -395,7 +420,7 @@ async function saveForPhone(quiet) {
   try { await cloud.doc('frames/' + id).set({ ...f, screen: W + 'x' + H, at: Date.now() }); if (!quiet) toast('Saved for your phone. Ask Claude to update the widget.'); phoneUI(); }
   catch (e) { if (!quiet) toast("It didn't save: " + (e && e.message ? e.message : 'try again')); }
 }
-function autoSave() { if (!srcName.startsWith('sample-')) { clearTimeout(phoneTimer); phoneTimer = setTimeout(() => saveForPhone(true), 2500); } } // your own photos save by themselves
+function autoSave() { if (srcCanvas) { clearTimeout(phoneTimer); phoneTimer = setTimeout(() => saveForPhone(true), 2500); } } // your own photos save by themselves
 $('savePhone').onclick = () => saveForPhone(false);
 
 /* ---------- screen size ---------- */
@@ -414,7 +439,7 @@ $('sizeform').onsubmit = e => { e.preventDefault(); setSize($('sw').value, $('sh
 sizeUI();
 
 /* ---------- start ---------- */
-openDB().then(d => { db = d; renderGallery(); });
-resize();
-setSource(SAMPLES[0][1], 'sample-sunset');
+resize(); emptyUI(true);
+openDB().then(async d => { db = d; renderGallery(); if (await randomPhoto(false)) emptyUI(false); });
+setMode(true); playLabel(); // opens in Build mode; the build starts when you press Start build
 }

@@ -24,7 +24,8 @@ main{max-width:1240px;margin:0 auto;padding:0 12px 40px;display:grid;gap:14px}
 #zoom{position:absolute;right:10px;bottom:10px;display:flex;gap:6px}
 #zoom button,.btn{font:600 15px Archivo,sans-serif;color:var(--ink);background:rgba(32,34,42,.92);border:1px solid var(--line);border-radius:10px;min-width:44px;height:44px;padding:0 12px;cursor:pointer}
 #zoom button{backdrop-filter:blur(6px)}
-#busy{position:absolute;left:12px;top:58px;font-size:13px;color:var(--dim);background:rgba(13,14,17,.8);padding:3px 9px;border-radius:8px;opacity:0;transition:opacity .2s}
+#empty{position:absolute;inset:0;display:grid;place-items:center;font-size:17px;color:var(--dim)}#empty[hidden]{display:none}
+#busy{position:absolute;left:12px;top:170px;font-size:13px;color:var(--dim);background:rgba(13,14,17,.8);padding:3px 9px;border-radius:8px;opacity:0;transition:opacity .2s}
 #busy.on{opacity:1}
 #viewmode{position:absolute;left:10px;top:10px;display:flex;gap:4px;background:rgba(13,14,17,.8);padding:4px;border-radius:12px}
 #viewmode button{font:600 14px Archivo,sans-serif;color:var(--ink);background:none;border:0;border-radius:9px;min-height:36px;padding:0 12px;cursor:pointer}
@@ -45,6 +46,7 @@ label.mini{font-size:14px;color:var(--dim)}
 @media(min-width:900px){body.building main{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}body.building #stage{height:calc(100vh - 70px)}}
 .erow{display:grid;grid-template-columns:8.5em minmax(0,1fr) 6.5em;gap:10px;align-items:center;font-size:14px;margin:6px 0}
 .erow .bar i{background:var(--acc)}.erow b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+#origbox{position:absolute;left:10px;top:58px;margin:0;background:rgba(13,14,17,.85);border:1px solid var(--line);border-radius:10px;padding:6px}#origbox canvas{width:72px;height:72px;display:block;border-radius:5px}#origbox figcaption{font-size:12px;color:var(--dim);text-align:center;margin-top:3px}
 #zlabel{position:absolute;left:12px;bottom:14px;font-size:13px;color:var(--dim)}
 .btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
 button:focus-visible,input:focus-visible,select:focus-visible,label.chip:focus-within{outline:2px solid #6cc8ff;outline-offset:2px}
@@ -100,9 +102,11 @@ input[type=file]{display:none}
 <main>
   <div id="stage">
     <canvas id="view" aria-label="Simulated pixel display"></canvas>
-    <div id="viewmode"><button data-v="picture" aria-pressed="true">Picture</button><button data-v="build" aria-pressed="false">Build</button></div>
+    <div id="viewmode"><button data-v="picture" aria-pressed="false">Picture</button><button data-v="build" aria-pressed="true">Build</button></div>
     <div id="mpanel" hidden><b>Shuttle, enlarged</b><canvas id="shuttle" width="360" height="400" aria-label="The 10 by 10 shuttle with its dispensers and camera"></canvas><span id="mtext"></span></div>
     <div id="buildbar" hidden><b id="bstat"></b><span id="bclock"></span></div>
+    <figure id="origbox"><canvas id="orig" width="120" height="120" aria-label="The original photo"></canvas><figcaption>Original</figcaption></figure>
+    <div id="empty" hidden>Choose a photo to start</div>
     <div id="busy">Working…</div>
     <div id="zlabel"></div>
     <div id="zoom">
@@ -117,12 +121,10 @@ input[type=file]{display:none}
       <div class="row">
         <button class="btn primary" id="pick" style="flex:1">Choose a photo</button>
         <button class="btn" id="rot" aria-label="Rotate photo 90 degrees">Rotate</button>
-        <button class="btn" id="save">Save frame</button>
+        <button class="btn" id="save" hidden>Save frame</button>
       </div>
       <input type="file" id="file" accept="image/*">
-      <div class="field">Samples (my own drawings)</div>
-      <div class="samples" id="samples"></div>
-      <div class="field">Your saved frames</div>
+      <div class="field">Your photos (each build picks one at random; press and hold to remove)</div>
       <div class="samples" id="gallery"></div>
     </section>
 
@@ -142,9 +144,9 @@ input[type=file]{display:none}
       <div class="seg" id="strat"></div>
       <p class="note" id="blurb"></p>
       <ol id="stages"></ol>
-      <div class="row" style="margin-top:10px"><button class="btn primary" id="play">Pause</button><button class="btn" id="step">Next stage</button><button class="btn" id="restart">Start over</button><button class="btn" id="finish">Skip to end</button></div>
+      <div class="row" style="margin-top:10px"><button class="btn primary" id="play">Start build</button><button class="btn" id="rush">Rush</button><button class="btn" id="skip">Skip 10%</button><button class="btn" id="step" hidden>Next stage</button><button class="btn" id="restart" hidden>Start over</button><button class="btn" id="finish" hidden>Skip to end</button></div>
       <label class="tog"><input type="checkbox" id="ghost" checked> Show the target picture faintly in empty slots</label>
-      <p class="note">On the screen: the pink outline is where the next block or column goes, the dashed line is the shuttle's path along the top rail, and dark slots are still empty. A pink ring on the shuttle marks a column the camera found wrong.</p>
+      <p class="note">A finished picture stays until you press Rebuild. On the screen: the pink outline is where the next block or column goes, the dashed line is the shuttle's path along the top rail, and dark slots are still empty. A pink ring on the shuttle marks a column the camera found wrong.</p>
       <div class="ctl"><label for="speed">Speed</label><input type="range" id="speed" min="-0.6" max="3.7" step="0.05"><output id="speedv"></output></div>
       <div class="field">Machine rates</div>
       <div id="rates"></div>
@@ -206,7 +208,7 @@ input[type=file]{display:none}
       <div class="row"><button class="btn primary" id="savePhone" hidden>Save for phone</button></div>
       <p class="note" id="phoneNote">Checking saved photos…</p>
       <p class="note">Every photo you load is saved here by itself, at the screen size and settings you picked. Ask Claude to update the widget and it picks them up.</p>
-      <p class="note">Copy widget frame gives a one-fifth size version of this picture for the iPhone widget. The .bin holds 2 pixels per byte (45,000 bytes for 300×300), high nibble first, rows top to bottom. Codes: 0 black, 1 white, 2 red, 3 green, 4 blue, 5 cyan, 6 magenta, 7 yellow, 8 grey.</p>
+      <p class="note">Copy widget frame gives a version of this picture at up to 120 dots a side for the iPhone widget. The .bin holds 2 pixels per byte (45,000 bytes for 300×300), high nibble first, rows top to bottom. Codes: 0 black, 1 white, 2 red, 3 green, 4 blue, 5 cyan, 6 magenta, 7 yellow, 8 grey.</p>
     </section>
   </div>
 
@@ -241,7 +243,7 @@ input[type=file]{display:none}
 <div id="toast" role="status"></div>
 <script src="pipeline.js"></script>
 <script src="anim.js"></script>
-<script src="samples.js"></script>
+
 <script src="app.js"></script>
 </body>
 </html>

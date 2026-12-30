@@ -20,7 +20,7 @@ var Anim = (function () {
     this.now = new Uint8Array(w * h).fill(EMPTY);
     this.falling = [];              // balls in the air: {x, y, vy, row, c}
     this.t = 0; this.placed = 0; this.dirty = true;
-    this.rates = { dispense: 9, dispensers: 1, mistake: 1, camera: 1.5, emptyCol: 2, travel: 3, move: 0.4 };
+    this.rates = { dispense: 9, dispensers: 1, mistake: 0.1, camera: 1.5, emptyCol: 2, travel: 3, move: 0.4 };
     this.animate = true;            // false at high speed: balls land at once
     this.rand = rng(1);
   }

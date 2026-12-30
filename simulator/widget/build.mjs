@@ -9,13 +9,20 @@ const require = createRequire(import.meta.url), here = new URL('.', import.meta.
 const { frames } = require('./sample-frames.cjs');
 const args = process.argv.slice(2), noSamples = args.includes('--no-samples'), outArg = args.find(a => !a.startsWith('--'));
 const photos = noSamples ? [] : Object.entries(frames(60, 60, ['Sunset', 'Bubbles', 'Test card'])).map(([name, d]) => ({ name, w: 60, h: 60, d }));
+// 2 codes (0-8) per character, so a 160x160 picture takes 12.8 KB of the widget's 64 KB
+const pack = d => { let o = ''; for (let i = 0; i < d.length; i += 2) { let v = +d[i] * 9 + (+d[i + 1] || 0) + 35; if (v >= 92) v++; o += String.fromCharCode(v); } return o; };
+const shrink = (p, side) => { const k = Math.min(1, side / Math.max(p.w, p.h)); if (k === 1) return p; const w = Math.round(p.w * k), h = Math.round(p.h * k); let d = '';
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d += p.d[Math.floor(y / k) * p.w + Math.floor(x / k)]; return { ...p, w, h, d }; };
 for (const f of existsSync(here + 'frames') ? readdirSync(here + 'frames').filter(f => f.endsWith('.txt')).sort() : []) {
-  const [name, size, d] = readFileSync(here + 'frames/' + f, 'utf8').trim().split(':'), [w, h] = size.split('x').map(Number);
+  const [name, size, d, o] = readFileSync(here + 'frames/' + f, 'utf8').trim().split(':'), [w, h] = size.split('x').map(Number);
   if (!/^[0-8]+$/.test(d) || d.length !== w * h) { console.warn('skipped ' + f + ': not a widget frame'); continue; }
-  photos.push({ name: name.slice(0, 20) || f.replace('.txt', ''), w, h, d });
+  photos.push({ name: name.slice(0, 20) || f.replace('.txt', ''), w, h, d, ...(/^[0-9a-f]{3456}$/.test(o || '') ? { o } : {}) });
 }
 const anim = readFileSync(here + '../anim.js', 'utf8').replace(/\nif \(typeof module[^\n]*\n?$/, '\n');
-const code = readFileSync(here + 'widget.src.js', 'utf8').replace('/*@ANIM*/', anim.trim()).replace('/*@FRAMES*/', JSON.stringify(photos));
+const src = readFileSync(here + 'widget.src.js', 'utf8').replace('/*@ANIM*/', anim.trim());
+let code, side; // the largest picture size, up to 160 dots a side, that keeps the widget under its 64 KB
+for (side of [160, 150, 140, 130, 120, 110, 100, 90, 80, 70, 60, 50, 40]) {
+  code = src.replace('/*@FRAMES*/', () => JSON.stringify(photos.map(p => shrink(p, side)).map(p => ({ ...p, d: pack(p.d) })))); if (code.length < 64000) break; }
 const out = outArg || here + 'out'; if (!photos.length) throw new Error('no pictures: add frames to widget/frames or drop --no-samples'); mkdirSync(out, { recursive: true }); writeFileSync(out + '/widget.js', code);
 const json = JSON.parse(readFileSync(here + 'widget.json', 'utf8')); writeFileSync(out + '/widget.json', JSON.stringify(json, null, 1));
-console.log(`widget.js: ${code.length.toLocaleString()} bytes (limit 65,536), ${photos.length} pictures -> ${out}`);
+console.log(`widget.js: ${code.length.toLocaleString()} bytes (limit 65,536), ${photos.length} pictures, up to ${side} dots a side -> ${out}`);
