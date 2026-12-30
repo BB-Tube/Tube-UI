@@ -36,7 +36,7 @@ function process() {
 }
 function finish(r) {
   frame = new Uint8Array(r.idx); result = r; busy = false;
-  build.sim.goal.set(frame); build.sim.dirty = true;
+  build.sim.goal.set(frame); build.sim.dirty = true; autoSave();
   if (build.on) loop();
   paint300(); draw(); showMap();
   if (queued) { queued = false; process(); } else $('busy').classList.remove('on');
@@ -366,15 +366,37 @@ function loop() {
 estimates();
 
 /* ---------- widget frame: the 60x80 scale model the iPhone widget shows ---------- */
-$('copyw').onclick = async () => {
-  if (!srcCanvas) return;
+function widgetFrame() { // the picture at one fifth size, as the iPhone widget shows it
   const ww = Math.round(W / 5), wh = Math.round(H / 5), c = document.createElement('canvas'); c.width = ww; c.height = wh; const g = c.getContext('2d');
   g.imageSmoothingQuality = 'high'; g.drawImage(prepared300(), 0, 0, ww, wh);
   const r = Pipe.run(g.getImageData(0, 0, ww, wh).data, ww, wh, opts());
-  const text = srcName.replace(/[^\w ]/g, '').slice(0, 20) + ':' + ww + 'x' + wh + ':' + Array.from(r.idx).join('');
+  return { name: srcName.replace(/[^\w ]/g, '').slice(0, 20) || 'photo', w: ww, h: wh, d: Array.from(r.idx).join('') };
+}
+$('copyw').onclick = async () => {
+  if (!srcCanvas) return;
+  const f = widgetFrame(), text = f.name + ':' + f.w + 'x' + f.h + ':' + f.d;
   try { await navigator.clipboard.writeText(text); toast('Widget frame copied. Paste it to Claude to add this photo to the widget.'); } catch (e) { toast("Copy isn't allowed here."); }
 };
 function prepared300() { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(prepared(), 0, 0); return c; }
+
+/* ---------- saved for the phone: each photo you load is kept in this page's database, where Claude reads it to build the widget ---------- */
+let cloud = null, phoneTimer = 0;
+(async () => { try { cloud = window.claude && await window.claude.use('db'); } catch (e) { cloud = null; } phoneUI(); })();
+async function phoneUI() {
+  const el = $('phoneNote'); if (!cloud) { el.textContent = "This view can't save for the phone. Open the page on claude.ai while signed in."; $('savePhone').hidden = true; return; }
+  $('savePhone').hidden = false;
+  try { const snap = await cloud.collection('frames').get(); const names = snap.docs.map(d => d.data().name);
+    el.textContent = names.length ? 'Saved for your phone: ' + names.length + (names.length > 1 ? ' photos (' : ' photo (') + names.slice(0, 6).join(', ') + (names.length > 6 ? ', …' : '') + ').' : 'No photos saved for your phone yet.';
+  } catch (e) { el.textContent = 'Saved photos could not be read just now.'; }
+}
+async function saveForPhone(quiet) {
+  if (!cloud || !srcCanvas) return;
+  const f = widgetFrame(), id = (f.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'photo') + '-' + W + 'x' + H;
+  try { await cloud.doc('frames/' + id).set({ ...f, screen: W + 'x' + H, at: Date.now() }); if (!quiet) toast('Saved for your phone. Ask Claude to update the widget.'); phoneUI(); }
+  catch (e) { if (!quiet) toast("It didn't save: " + (e && e.message ? e.message : 'try again')); }
+}
+function autoSave() { if (!srcName.startsWith('sample-')) { clearTimeout(phoneTimer); phoneTimer = setTimeout(() => saveForPhone(true), 2500); } } // your own photos save by themselves
+$('savePhone').onclick = () => saveForPhone(false);
 
 /* ---------- screen size ---------- */
 const PRESETS = [[300, 300, 'Square 300×300'], [400, 400, 'Square 400×400'], [100, 100, 'Small 100×100'], [300, 400, 'Portrait 300×400'], [400, 300, 'Wide 400×300']];
