@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>8-color pixel display</title>
-<meta name="claude:search" content="A phone simulator for a 300 by 400 pixel display that shows only eight colors: black, white, red, green, blue, cyan, magenta and yellow. Pick a photo and the page uses k-means to choose its main colors, maps them onto the eight, and dithers the result, then shows it as a grid of pixel cells you can pinch to zoom. Like a retro LED matrix, pixel-art converter or poster posterizer. A Build mode animates balls dropping into the screen, one column at a time or as 10 by 10 shuttle blocks checked by a camera, with time estimates. Frames can be saved and exported for hardware.">
+<meta name="claude:search" content="A phone simulator for a pixel display, square by default and resizable, that shows only eight colors: black, white, red, green, blue, cyan, magenta and yellow. Pick a photo and the page uses k-means to choose its main colors, maps them onto the eight, and dithers the result, then shows it as a grid of pixel cells you can pinch to zoom. Like a retro LED matrix, pixel-art converter or poster posterizer. A Build mode animates balls dropping into the screen, one column at a time or as 10 by 10 shuttle blocks checked by a camera, with time estimates. Frames can be saved and exported for hardware.">
 <meta name="theme-color" content="#16171c">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
@@ -38,6 +38,8 @@ main{max-width:1240px;margin:0 auto;padding:0 12px 40px;display:grid;gap:14px}
 #stages li{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--dim);padding:6px 8px;border-radius:9px}
 #stages li b{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#2a2d36;color:var(--ink);font-size:12px;flex:none}
 #stages li.on{background:#2a2d36;color:var(--ink)}#stages li.on b{background:var(--acc)}
+input[type=number]{width:5.5em;font:16px Archivo,sans-serif;color:var(--ink);background:#2a2d36;border:1px solid var(--line);border-radius:9px;height:44px;padding:0 10px}
+label.mini{font-size:14px;color:var(--dim)}
 .tog{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--dim);margin-top:10px;min-height:32px}
 .tog input{width:18px;height:18px;accent-color:var(--acc)}
 @media(min-width:900px){body.building main{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}body.building #stage{height:calc(100vh - 70px)}}
@@ -97,7 +99,7 @@ input[type=file]{display:none}
 </header>
 <main>
   <div id="stage">
-    <canvas id="view" aria-label="Simulated 300 by 400 pixel display"></canvas>
+    <canvas id="view" aria-label="Simulated pixel display"></canvas>
     <div id="viewmode"><button data-v="picture" aria-pressed="true">Picture</button><button data-v="build" aria-pressed="false">Build</button></div>
     <div id="mpanel" hidden><b>Shuttle, enlarged</b><canvas id="shuttle" width="360" height="400" aria-label="The 10 by 10 shuttle with its dispensers and camera"></canvas><span id="mtext"></span></div>
     <div id="buildbar" hidden><b id="bstat"></b><span id="bclock"></span></div>
@@ -124,6 +126,17 @@ input[type=file]{display:none}
       <div class="samples" id="gallery"></div>
     </section>
 
+    <section class="card">
+      <h2>Screen size: <span class="dims"></span></h2>
+      <div class="seg" id="sizes"></div>
+      <form class="row" id="sizeform" style="margin-top:10px">
+        <label class="mini" for="sw">Width</label><input type="number" id="sw" min="10" max="600" step="10" inputmode="numeric">
+        <label class="mini" for="sh">Height</label><input type="number" id="sh" min="10" max="600" step="10" inputmode="numeric">
+        <button class="btn" type="submit">Set size</button>
+      </form>
+      <p class="note">Any size from 10 to 600 pixels a side, in steps of 10 so the 10×10 shuttle blocks fit exactly.</p>
+    </section>
+
     <section class="card" id="buildCard" hidden>
       <h2>How the balls get into the screen</h2>
       <div class="seg" id="strat"></div>
@@ -135,7 +148,7 @@ input[type=file]{display:none}
       <div class="ctl"><label for="speed">Speed</label><input type="range" id="speed" min="-0.6" max="3.7" step="0.05"><output id="speedv"></output></div>
       <div class="field">Machine rates</div>
       <div id="rates"></div>
-      <div class="field">Time to build a full 300×400 picture from empty</div>
+      <div class="field">Time to build a full <span class="dims"></span> picture from empty</div>
       <div id="est"></div>
       <p class="note">Speed below 1× is slow motion. Estimates come from the rates above. 9 balls per second matches the sorter speed logged for the ball tube in 2023. Changing the photo mid-build only redoes the columns or blocks that differ.</p>
     </section>
@@ -183,21 +196,21 @@ input[type=file]{display:none}
     <section class="card" id="exportCard">
       <h2>Export for hardware</h2>
       <div class="row" id="dlrow" hidden>
-        <button class="btn" data-dl="png">PNG 300×400</button>
+        <button class="btn" data-dl="png">PNG <span class="dims"></span></button>
         <button class="btn" data-dl="grid">PNG with grid</button>
         <button class="btn" data-dl="bin">Frame .bin</button>
         <button class="btn" data-dl="h">C header .h</button>
       </div>
       <div class="row" style="margin-top:8px"><button class="btn" id="copyh">Copy C array</button><button class="btn" id="copyw">Copy widget frame</button></div>
-      <p class="note">Copy widget frame gives a 60×80 version of this picture for the iPhone widget. The .bin is 60,000 bytes: 2 pixels per byte, high nibble first, rows top to bottom. Codes: 0 black, 1 white, 2 red, 3 green, 4 blue, 5 cyan, 6 magenta, 7 yellow, 8 grey.</p>
+      <p class="note">Copy widget frame gives a one-fifth size version of this picture for the iPhone widget. The .bin holds 2 pixels per byte (45,000 bytes for 300×300), high nibble first, rows top to bottom. Codes: 0 black, 1 white, 2 red, 3 green, 4 blue, 5 cyan, 6 magenta, 7 yellow, 8 grey.</p>
     </section>
   </div>
 
   <details style="grid-column:1/-1">
     <summary>How the whole thing runs on your phone</summary>
-    <div class="flow"><span>Photo or camera</span><em>→</em><span>Crop to 300×400</span><em>→</em><span>Color boost</span><em>→</em><span>K-means in OKLab</span><em>→</em><span>Map clusters to 8 colors</span><em>→</em><span>Dither</span><em>→</em><span>Index frame</span><em>→</em><span>Grid render · gallery · .bin</span></div>
+    <div class="flow"><span>Photo or camera</span><em>→</em><span>Fit to the screen size</span><em>→</em><span>Color boost</span><em>→</em><span>K-means in OKLab</span><em>→</em><span>Map clusters to 8 colors</span><em>→</em><span>Dither</span><em>→</em><span>Index frame</span><em>→</em><span>Grid render · gallery · .bin</span></div>
     <h3>1. Input stays on the phone</h3>
-    <p>The photo picker reads the file straight into the browser, so nothing is uploaded. The page shrinks it to about 1200 px, applies your rotation, then crops or fits it to the 300×400 portrait frame on a canvas.</p>
+    <p>The photo picker reads the file straight into the browser, so nothing is uploaded. The page shrinks it to about 1200 px, applies your rotation, then stretches, crops or fits it to the screen size you picked.</p>
     <h3>2. The pipeline runs in a Web Worker</h3>
     <p>All the math lives in one plain JavaScript file with no page code in it, so the same file runs in a background worker here and in Node for tests. Each run takes roughly 20 to 80 ms for 120,000 pixels, so sliders update live without freezing the page.</p>
     <ul>
@@ -206,7 +219,7 @@ input[type=file]{display:none}
       <li><b>Output:</b> one byte per pixel holding a palette code 0 to 8. Everything else (the screen, thumbnails, exports) is drawn from that.</li>
     </ul>
     <h3>3. Rendering</h3>
-    <p>The frame is drawn into a 300×400 canvas, then scaled up with smoothing off. Once a cell is 4 device pixels or bigger, the grid lines or LED dots are painted on top, and only the visible part is drawn, so pinch zoom stays smooth.</p>
+    <p>The frame is drawn into a canvas the size of the screen, then scaled up with smoothing off. Once a cell is 4 device pixels or bigger, the grid lines or LED dots are painted on top, and only the visible part is drawn, so pinch zoom stays smooth.</p>
     <h3>4. Storage</h3>
     <p>Saved frames go in the phone browser's IndexedDB: the 120 KB frame, a small copy of the source photo and your settings, so a frame can be reopened and re-tuned. Settings are kept in localStorage. Both live only in this browser on this phone.</p>
     <h3>5. Home screen and offline</h3>
@@ -216,7 +229,7 @@ input[type=file]{display:none}
     <h3>7. Driving real hardware later</h3>
     <ul>
       <li><b>File:</b> export the .bin or C header and flash or copy it to the controller.</li>
-      <li><b>Live:</b> the phone page sends the packed 60,000-byte frame to an ESP32 or Raspberry Pi over Wi-Fi (WebSocket or HTTP POST); the controller only maps codes to LED colors. Hosting the page on the controller itself avoids browser network limits.</li>
+      <li><b>Live:</b> the phone page sends the packed frame (45,000 bytes for 300×300) to an ESP32 or Raspberry Pi over Wi-Fi (WebSocket or HTTP POST); the controller only maps codes to LED colors. Hosting the page on the controller itself avoids browser network limits.</li>
       <li><b>Other displays:</b> the pipeline takes any width, height and color list, so the same code can feed the 96×32 black and white ball tube.</li>
     </ul>
   </details>

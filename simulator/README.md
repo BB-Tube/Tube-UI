@@ -1,9 +1,9 @@
 # 8-color pixel display simulator
 
-Simulates a 300×400 display that shows only black, white, red, green, blue, cyan, magenta and yellow.
+Simulates a pixel display (300×300 square by default, any size from 10 to 600 a side) that shows only black, white, red, green, blue, cyan, magenta and yellow.
 A photo goes through k-means color picking and dithering, then shows as a zoomable grid of cells.
 Build mode shows how the balls get distributed into the screen: the top rail, the dispenser or the 10×10 shuttle with its camera, the path each block takes and where it lands, with slow motion, a stage-by-stage Next button and time estimates.
-Any photo is stretched to fill the 300×400 screen by default; crop to fill and fit with bars are options.
+Any photo is stretched to fill the screen by default; crop to fill and fit with bars are options.
 
 Plain HTML and JavaScript with no packages, so it runs the same on a computer, on a phone and as a Claude artifact.
 
@@ -38,5 +38,5 @@ and add it to `STRATEGIES`. The menu and the time comparison pick it up by thems
 
 ## Hardware export
 
-The `.bin` export is 60,000 bytes: 2 pixels per byte, high nibble first, rows top to bottom.
+The `.bin` export is width × height ÷ 2 bytes (45,000 for 300×300): 2 pixels per byte, high nibble first, rows top to bottom.
 Codes: 0 black, 1 white, 2 red, 3 green, 4 blue, 5 cyan, 6 magenta, 7 yellow, 8 grey.

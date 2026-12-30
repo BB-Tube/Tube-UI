@@ -1,12 +1,16 @@
 /* Page code: photo in, pipeline in a worker, zoomable grid view, build animations, gallery, export. */
 {
-const W = 300, H = 400, PAL = Pipe.PALETTE;
+const PAL = Pipe.PALETTE;
+let W = 300, H = 300; // the screen size; set from settings below and changed with setSize()
 const $ = id => document.getElementById(id);
 const view = $('view'), ctx = view.getContext('2d');
-const DEF = { mode:'kmeans', k:6, dither:'fs', strength:85, saturation:40, contrast:10, brightness:0, fit:'stretch', look:'grid', enabled:[0,1,2,3,4,5,6,7], rot:0 };
+const DEF = { w:300, h:300, mode:'kmeans', k:6, dither:'fs', strength:85, saturation:40, contrast:10, brightness:0, fit:'stretch', look:'grid', enabled:[0,1,2,3,4,5,6,7], rot:0 };
 let S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('pix8.settings') || '{}')); } catch (e) {}
 if (!S.fitV2) { S.fit = 'stretch'; S.fitV2 = 1; } // stretch to fill became the default
+if (!S.sizeV2) { S.w = 300; S.h = 300; S.sizeV2 = 1; } // the square screen became the default
+W = clampSize(S.w); H = clampSize(S.h);
+function clampSize(v) { return Math.max(10, Math.min(600, Math.round((+v || 300) / 10) * 10)); }
 const hot = window.claude && window.claude.hot;
 if (hot && hot.data && hot.data.S) Object.assign(S, hot.data.S);
 hot && hot.snapshot && hot.snapshot(() => ({ S }));
@@ -43,7 +47,7 @@ function prepared() {
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
   const rot = ((S.rot % 360) + 360) % 360, sw = rot % 180 ? srcCanvas.height : srcCanvas.width, sh = rot % 180 ? srcCanvas.width : srcCanvas.height;
-  // stretch: fill the whole 300x400 screen, squashing the photo if it has another shape; cover: fill and crop; contain: whole photo with bars
+  // stretch: fill the whole screen, squashing the photo if it has another shape; cover: fill and crop; contain: whole photo with bars
   const sc = S.fit === 'cover' ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh), sx = S.fit === 'stretch' ? W / sw : sc, sy = S.fit === 'stretch' ? H / sh : sc;
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
@@ -69,7 +73,7 @@ const SAMPLES = Samples;
 $('samples').innerHTML = SAMPLES.map((s, i) => `<button data-i="${i}" aria-label="Load sample ${s[0]}"><span>${s[0]}</span></button>`).join('');
 [...$('samples').children].forEach((b, i) => { b.prepend(thumbOf(SAMPLES[i][1])); b.onclick = () => { S.rot = 0; setSource(SAMPLES[i][1], 'sample-' + SAMPLES[i][0].toLowerCase()); }; });
 
-/* ---------- 300x400 image + view ---------- */
+/* ---------- screen image + view ---------- */
 const RGB = PAL.map(p => p.rgb), EMPTY_I = RGB.length; RGB.push([24, 25, 30]); // an empty slot in build mode
 const GHOST_I = RGB.length; for (let i = 0; i < 9; i++) RGB.push(RGB[i].map(v => Math.round(24 + v * 0.13))); // faint target colours for empty slots
 function shown() { if (!build.on) return frame; const n = build.sim.now, g = build.sim.goal, ghost = build.ghost, out = build.view;
@@ -232,12 +236,12 @@ let db = null;
 function openDB() { return new Promise(res => { try { const r = indexedDB.open('pix8', 1); r.onupgradeneeded = () => r.result.createObjectStore('frames', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); } }); }
 function tx(mode) { return db.transaction('frames', mode).objectStore('frames'); }
 function all() { return new Promise(res => { if (!db) return res([]); const r = tx('readonly').getAll(); r.onsuccess = () => res(r.result.sort((a, b) => b.id - a.id)); r.onerror = () => res([]); }); }
-function frameThumb(idx) { const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), id = g.createImageData(W, H);
-  for (let i = 0; i < W * H; i++) { const p = RGB[idx[i]]; id.data.set([p[0], p[1], p[2], 255], i * 4); } g.putImageData(id, 0, 0); return c; }
+function frameThumb(idx, fw = 300, fh = 400) { const c = document.createElement('canvas'); c.width = fw; c.height = fh; const g = c.getContext('2d'), id = g.createImageData(fw, fh);
+  for (let i = 0; i < fw * fh; i++) { const p = RGB[idx[i]]; id.data.set([p[0], p[1], p[2], 255], i * 4); } g.putImageData(id, 0, 0); return c; }
 async function renderGallery() {
   const items = await all(), el = $('gallery'); el.innerHTML = '';
   items.forEach(it => { const b = document.createElement('button'); b.setAttribute('aria-label', 'Open saved frame ' + it.name);
-    const c = frameThumb(new Uint8Array(it.idx)); b.appendChild(c); const s = document.createElement('span'); s.textContent = it.name; b.appendChild(s);
+    const c = frameThumb(new Uint8Array(it.idx), it.w || 300, it.h || 400); b.appendChild(c); const s = document.createElement('span'); s.textContent = it.name; b.appendChild(s);
     let hold; b.onpointerdown = () => { hold = setTimeout(() => { hold = 'x'; delFrame(it); }, 650); };
     b.onpointerup = b.onpointerleave = () => { if (hold !== 'x') clearTimeout(hold); };
     b.onclick = () => { if (hold === 'x') { hold = null; return; } openFrame(it); };
@@ -245,7 +249,7 @@ async function renderGallery() {
 }
 function delFrame(it) { if (!db) return; tx('readwrite').delete(it.id).onsuccess = () => { renderGallery(); toast('Deleted ' + it.name); }; }
 function openFrame(it) {
-  Object.assign(S, it.settings); store(); ['k', 'strength', 'saturation', 'contrast', 'brightness'].forEach(k => { $(k).value = S[k]; });
+  Object.assign(S, it.settings, { w: it.w || 300, h: it.h || 400 }); store(); setSize(S.w, S.h, true); ['k', 'strength', 'saturation', 'contrast', 'brightness'].forEach(k => { $(k).value = S[k]; });
   [['k', 'kv'], ['strength', 'sv'], ['saturation', 'satv'], ['contrast', 'cv'], ['brightness', 'bv']].forEach(([k, o]) => $(o).textContent = S[k]);
   ['mode', 'dither', 'fit', 'look'].forEach(k => [...$(k).children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === S[k]))));
   [...$('pal').querySelectorAll('input')].forEach(i => i.checked = S.enabled.includes(+i.dataset.i)); ui();
@@ -258,7 +262,7 @@ $('save').onclick = async () => {
   const items = await all(); if (items.length >= 24) return toast('The gallery holds 24 frames. Press and hold one to delete it.');
   const c = document.createElement('canvas'), m = Math.min(1, 800 / Math.max(srcCanvas.width, srcCanvas.height)); c.width = Math.round(srcCanvas.width * m); c.height = Math.round(srcCanvas.height * m);
   c.getContext('2d').drawImage(srcCanvas, 0, 0, c.width, c.height);
-  c.toBlob(blob => { const it = { id: Date.now(), name: srcName + ' ' + (items.length + 1), idx: frame.slice().buffer, src: blob, settings: Object.assign({}, S), clusters: result && result.clusters };
+  c.toBlob(blob => { const it = { id: Date.now(), name: srcName + ' ' + (items.length + 1), w: W, h: H, idx: frame.slice().buffer, src: blob, settings: Object.assign({}, S), clusters: result && result.clusters };
     tx('readwrite').put(it).onsuccess = () => { renderGallery(); toast('Saved. Press and hold a saved frame to delete it.'); }; }, 'image/jpeg', .85);
 };
 
@@ -266,7 +270,7 @@ $('save').onclick = async () => {
 function cHeader() {
   const b = Pipe.pack4(frame), lines = [];
   for (let i = 0; i < b.length; i += 20) lines.push('  ' + Array.from(b.subarray(i, i + 20), v => '0x' + v.toString(16).padStart(2, '0')).join(','));
-  return `// 300x400 frame, 4 bits per pixel, high nibble first, rows top to bottom.\n// 0 black 1 white 2 red 3 green 4 blue 5 cyan 6 magenta 7 yellow 8 grey\n#include <stdint.h>\n#define FRAME_W 300\n#define FRAME_H 400\nconst uint8_t frame_${srcName.replace(/\W/g, '_')}[60000] = {\n${lines.join(',\n')}\n};\n`;
+  return `// ${W}x${H} frame, 4 bits per pixel, high nibble first, rows top to bottom.\n// 0 black 1 white 2 red 3 green 4 blue 5 cyan 6 magenta 7 yellow 8 grey\n#include <stdint.h>\n#define FRAME_W ${W}\n#define FRAME_H ${H}\nconst uint8_t frame_${srcName.replace(/\W/g, '_')}[${b.length}] = {\n${lines.join(',\n')}\n};\n`;
 }
 function gridPNG() { const s = 6, c = document.createElement('canvas'); c.width = W * s + 24; c.height = H * s + 24; const g = c.getContext('2d');
   g.fillStyle = '#7d7f86'; g.fillRect(0, 0, c.width, c.height);
@@ -283,7 +287,7 @@ $('dlrow').onclick = async e => {
     if (k === 'h') await downloads.save({ filename: base + '.h', data: new Blob([cHeader()], { type: 'text/plain' }) });
   } catch (err) { toast("The file wasn't saved."); }
 };
-$('copyh').onclick = async () => { try { await navigator.clipboard.writeText(cHeader()); toast('C array copied (60,000 bytes).'); } catch (e) { toast("Copy isn't allowed here."); } };
+$('copyh').onclick = async () => { try { await navigator.clipboard.writeText(cHeader()); toast('C array copied (' + Pipe.pack4(frame).length.toLocaleString() + ' bytes).'); } catch (e) { toast("Copy isn't allowed here."); } };
 
 /* ---------- build mode: balls into the screen ---------- */
 const build = { on: false, sim: new Anim.Sim(W, H), st: Anim.STRATEGIES[1], playing: true, speed: 4, ghost: true, view: new Uint8Array(W * H), last: 0 };
@@ -364,13 +368,28 @@ estimates();
 /* ---------- widget frame: the 60x80 scale model the iPhone widget shows ---------- */
 $('copyw').onclick = async () => {
   if (!srcCanvas) return;
-  const c = document.createElement('canvas'); c.width = 60; c.height = 80; const g = c.getContext('2d');
-  g.imageSmoothingQuality = 'high'; g.drawImage(prepared300(), 0, 0, 60, 80);
-  const r = Pipe.run(g.getImageData(0, 0, 60, 80).data, 60, 80, opts());
-  const text = srcName.replace(/[^\w ]/g, '').slice(0, 20) + ':' + Array.from(r.idx).join('');
+  const ww = Math.round(W / 5), wh = Math.round(H / 5), c = document.createElement('canvas'); c.width = ww; c.height = wh; const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high'; g.drawImage(prepared300(), 0, 0, ww, wh);
+  const r = Pipe.run(g.getImageData(0, 0, ww, wh).data, ww, wh, opts());
+  const text = srcName.replace(/[^\w ]/g, '').slice(0, 20) + ':' + ww + 'x' + wh + ':' + Array.from(r.idx).join('');
   try { await navigator.clipboard.writeText(text); toast('Widget frame copied. Paste it to Claude to add this photo to the widget.'); } catch (e) { toast("Copy isn't allowed here."); }
 };
 function prepared300() { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(prepared(), 0, 0); return c; }
+
+/* ---------- screen size ---------- */
+const PRESETS = [[300, 300, 'Square 300×300'], [400, 400, 'Square 400×400'], [100, 100, 'Small 100×100'], [300, 400, 'Portrait 300×400'], [400, 300, 'Wide 400×300']];
+$('sizes').innerHTML = PRESETS.map(([w, h, n]) => `<button data-w="${w}" data-h="${h}">${n}</button>`).join('');
+function sizeUI() { [...$('sizes').children].forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.w === W && +b.dataset.h === H))); $('sw').value = W; $('sh').value = H;
+  for (const el of document.querySelectorAll('.dims')) el.textContent = W + '×' + H; $('view').setAttribute('aria-label', `Simulated ${W} by ${H} pixel display`); }
+function setSize(w, h, keepFrame) {
+  w = clampSize(w); h = clampSize(h); const same = w === W && h === H; W = w; H = h; S.w = w; S.h = h; store(); sizeUI(); if (same) return;
+  img300.width = W; img300.height = H; frame = new Uint8Array(W * H);
+  const rates = build.sim.rates; build.sim = new Anim.Sim(W, H); Object.assign(build.sim.rates, rates); build.view = new Uint8Array(W * H); build.started = false;
+  if (build.on) restart(); estimates(); fit(); if (!keepFrame) process();
+}
+$('sizes').onclick = e => { const b = e.target.closest('button'); if (b) setSize(+b.dataset.w, +b.dataset.h); };
+$('sizeform').onsubmit = e => { e.preventDefault(); setSize($('sw').value, $('sh').value); };
+sizeUI();
 
 /* ---------- start ---------- */
 openDB().then(d => { db = d; renderGallery(); });
