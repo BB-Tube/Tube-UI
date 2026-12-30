@@ -74,9 +74,9 @@ function screen(v, w) {
     strips.push(Dots({ data, columns: cw, gap: 0, shape: "square", width: inner, height: cell * rows })); }
   const o = !v.done && SHUTTLE.order[v.stage === "drop" ? v.i + 1 : v.i];
   const slot = o && { x: o[0] * N / step * cell, y: (v.h - (o[1] + 1) * N) / step * cell, s: N / step * cell };
-  return ZStack({ align: "topLeading", width: w, height: cell * ch + pad * 2, background: BEZEL, cornerRadius: 6, accentable: true, label: "Screen, " + filledBlocks(v) + " of " + v.blocks + " blocks in" },
-    VStack({ spacing: 0, background: SLOT, offset: { x: pad, y: pad } }, strips),
-    slot ? RoundedRectangle({ stroke: ACCENT, lineWidth: 2, radius: 2, width: slot.s + 2, height: slot.s + 2, offset: { x: pad + slot.x - 1, y: pad + slot.y - 1 } }) : null);
+  return ZStack({ align: "topLeading", padding: pad, background: BEZEL, cornerRadius: 6, accentable: true, label: "Screen, " + filledBlocks(v) + " of " + v.blocks + " blocks in" },
+    VStack({ spacing: 0, width: inner, height: cell * ch, background: SLOT }, strips),
+    slot ? RoundedRectangle({ stroke: ACCENT, lineWidth: 2, radius: 2, width: slot.s + 2, height: slot.s + 2, offset: { x: slot.x - 1, y: slot.y - 1 } }) : null);
 }
 // the shuttle: 10x10 balls, wrong columns ringed after a camera check
 function shuttle(v, d) {
