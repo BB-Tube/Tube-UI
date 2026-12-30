@@ -2,7 +2,8 @@
 
 Simulates a 300×400 display that shows only black, white, red, green, blue, cyan, magenta and yellow.
 A photo goes through k-means color picking and dithering, then shows as a zoomable grid of cells.
-Build mode animates how a machine would place the balls, so fill strategies can be compared.
+Build mode shows how the balls get distributed into the screen: the top rail, the dispenser or the 10×10 shuttle with its camera, the path each block takes and where it lands, with slow motion, a stage-by-stage Next button and time estimates.
+Any photo is stretched to fill the 300×400 screen by default; crop to fill and fit with bars are options.
 
 Plain HTML and JavaScript with no packages, so it runs the same on a computer, on a phone and as a Claude artifact.
 

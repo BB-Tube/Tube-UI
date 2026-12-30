@@ -51,7 +51,8 @@ var Anim = (function () {
   var column = {
     id: 'column', name: 'Column at a time',
     blurb: 'Like the ball tube: empty one column that is wrong, then refill it from the bottom, one ball at a time.',
-    start: function (sim) { this.col = -1; this.pos = 0; this.phase = 'pick'; this.wait = 0; this.status = 'Starting'; this.queue = 0; },
+    stages: [['move', 'Dispenser moves to the nearest wrong column'], ['empty', 'That column is emptied'], ['fill', 'Balls drop in one at a time and stack from the bottom']],
+    start: function (sim) { this.col = -1; this.pos = 0; this.phase = 'pick'; this.wait = 0; this.status = 'Starting'; this.stage = 'move'; },
     tick: function (sim, dt) {
       var r = sim.rates;
       while (dt > 0) {
@@ -59,23 +60,24 @@ var Anim = (function () {
         if (this.phase === 'pick') {
           var best = -1, bd = 1e9;
           for (var x = 0; x < sim.w; x++) if (differs(sim, x)) { var d = Math.abs(x - this.pos); if (d < bd) { bd = d; best = x; } }
-          if (best < 0) { if (!sim.falling.length) { this.status = 'Done'; return; } sim.physics(dt); sim.t += dt; return; }
+          if (best < 0) { if (!sim.falling.length) { this.status = 'Done'; this.stage = 'done'; return; } sim.physics(dt); sim.t += dt; return; }
           this.col = best; this.wait = r.move * Math.min(1, bd / 10) + (bd ? r.move : 0); this.pos = best;
           this.phase = sim.height(best) ? 'empty' : 'fill'; this.next = 0;
-          this.status = 'Moving to column ' + (best + 1);
+          this.status = 'Moving to column ' + (best + 1); this.stage = 'move';
         } else if (this.phase === 'empty') {
           sim.clearColumn(this.col); this.wait = r.emptyCol; this.phase = 'fill'; this.next = 0;
-          this.status = 'Emptying column ' + (this.col + 1);
+          this.status = 'Emptying column ' + (this.col + 1); this.stage = 'empty';
         } else if (this.phase === 'fill') {
           if (this.next >= sim.h) { this.phase = 'pick'; continue; }
           var row = sim.h - 1 - this.next;
           sim.drop(this.col, row, sim.goal[row * sim.w + this.col]); this.next++;
           this.wait = 1 / r.dispense;
-          this.status = 'Filling column ' + (this.col + 1) + ': ' + this.next + ' of ' + sim.h;
+          this.status = 'Filling column ' + (this.col + 1) + ': ' + this.next + ' of ' + sim.h; this.stage = 'fill';
         }
       }
     },
-    estimate: function (sim) { var r = sim.rates; return sim.w * (sim.h / r.dispense + r.move * 1.1); }
+    estimate: function (sim) { var r = sim.rates; return sim.w * (sim.h / r.dispense + r.move * 1.1); },
+    machine: function () { return { kind: 'carriage', x: this.pos, active: this.stage === 'fill' || this.stage === 'empty', target: this.col }; }
   };
   function differs(sim, x) { for (var y = 0; y < sim.h; y++) if (sim.now[y * sim.w + x] !== sim.goal[y * sim.w + x]) return true; return false; }
 
@@ -85,13 +87,15 @@ var Anim = (function () {
     id: 'shuttle', name: '10×10 shuttle',
     blurb: 'Pre-fill a 10×10 shuttle, check it with the camera, empty and refill any wrong shuttle column, then drop all 100 balls as one block.',
     N: 10,
+    stages: [['fill', 'Dispensers fill the 10×10 shuttle beside the screen'], ['check', 'Camera checks all 100 balls'], ['fix', 'Wrong shuttle columns are emptied and refilled'],
+      ['carry', 'Shuttle rides the top rail to its band of 10 columns'], ['drop', 'All 100 balls drop as one block onto the block below']],
     start: function (sim) {
       var N = this.N; this.bands = Math.ceil(sim.w / N); this.levels = Math.ceil(sim.h / N);
       this.order = []; // bottom level first, left to right: gravity means a block needs the one below it
       for (var lv = 0; lv < this.levels; lv++) for (var b = 0; b < this.bands; b++) this.order.push([b, lv]);
       this.i = 0; this.phase = 'next'; this.wait = 0; this.status = 'Starting';
       this.shuttle = { cells: new Uint8Array(N * N).fill(EMPTY), wrong: new Set(), flash: 0, checked: false };
-      this.fixed = 0; this.drops = 0; this.carry = null;
+      this.fixed = 0; this.drops = 0; this.carry = null; this.stage = 'fill';
     },
     target: function (sim, b, lv, x, y) { // shuttle cell (x, y from top) -> goal colour
       var sx = b * this.N + x, sy = sim.h - (lv + 1) * this.N + y;
@@ -102,7 +106,9 @@ var Anim = (function () {
       while (dt > 0) {
         if (this.wait > 0) {
           var u = Math.min(dt, this.wait); this.wait -= u; dt -= u; sim.t += u; sim.physics(u);
-          if (this.carry) this.carry.y = Math.min(this.carry.to, this.carry.y + this.carry.v * u);
+          if (this.carry) { var cy = this.carry; cy.el += u; var f = Math.min(1, cy.el / cy.T);
+            if (f < 0.5) { cy.x = cy.sx + (cy.tx - cy.sx) * f / 0.5; cy.y = cy.sy; this.stage = 'carry'; }
+            else { cy.x = cy.tx; cy.y = cy.sy + (cy.ty - cy.sy) * (f - 0.5) / 0.5; this.stage = 'drop'; } }
           S.flash = Math.max(0, S.flash - u);
           if (this.wait > 0) return; continue;
         }
@@ -110,13 +116,13 @@ var Anim = (function () {
           // skip blocks that already match (a repaint only redoes what changed)
           while (this.i < this.order.length && blockOk(this, sim, this.order[this.i])) this.i++;
           if (this.i >= this.order.length) { this.i = 0; while (this.i < this.order.length && blockOk(this, sim, this.order[this.i])) this.i++; } // the photo changed after a finish
-          if (this.i >= this.order.length) { this.status = 'Done'; sim.physics(dt); sim.t += dt; return; }
+          if (this.i >= this.order.length) { this.status = 'Done'; this.stage = 'done'; sim.physics(dt); sim.t += dt; return; }
           var o = this.order[this.i];
           if (blockFilled(this, sim, o)) { // wrong block already in place: empty the whole band above it first
             for (var x = 0; x < N; x++) if (o[0] * N + x < sim.w) sim.clearColumn(o[0] * N + x);
             this.wait = r.emptyCol; this.status = 'Emptying band ' + (o[0] + 1); this.i = 0; continue;
           }
-          S.cells.fill(EMPTY); S.wrong.clear(); S.checked = false; this.fill = 0; this.phase = 'fill';
+          S.cells.fill(EMPTY); S.wrong.clear(); S.checked = false; this.fill = 0; this.phase = 'fill'; this.stage = 'fill';
         } else if (this.phase === 'fill') {
           // dispensers work in parallel, one shuttle column each
           var o2 = this.order[this.i], d = Math.max(1, Math.min(N, r.dispensers));
@@ -135,17 +141,18 @@ var Anim = (function () {
           for (var x3 = 0; x3 < N; x3++) for (var y3 = 0; y3 < N; y3++) {
             var w3 = this.target(sim, o3[0], o3[1], x3, y3); if (w3 !== EMPTY && S.cells[y3 * N + x3] !== w3) S.wrong.add(x3);
           }
-          S.flash = 0.35; S.checked = true; this.wait = r.camera;
+          S.flash = 0.35; S.checked = true; this.wait = r.camera; this.stage = 'check';
           if (S.wrong.size) { this.phase = 'fix'; this.status = 'Camera found ' + S.wrong.size + ' wrong column' + (S.wrong.size > 1 ? 's' : ''); }
           else { this.phase = 'send'; this.status = 'Camera check passed'; }
         } else if (this.phase === 'fix') {
           S.wrong.forEach(function (x) { for (var y = 0; y < N; y++) S.cells[y * N + x] = EMPTY; });
-          this.fixed += S.wrong.size; S.checked = false;
+          this.fixed += S.wrong.size; S.checked = false; this.stage = 'fix';
           this.wait = r.emptyCol; this.phase = 'fill';
           this.status = 'Emptying shuttle column' + (S.wrong.size > 1 ? 's ' : ' ') + Array.from(S.wrong).map(function (x) { return x + 1; }).join(', ');
         } else if (this.phase === 'send') {
           var o4 = this.order[this.i], top = sim.h - (o4[1] + 1) * N;
-          this.carry = { b: o4[0], y: -N, to: top, v: sim.animate ? (top + N) / Math.max(0.15, r.travel * 0.4) : 1e9 };
+          var st = this.staging(sim);
+          this.carry = { b: o4[0], sx: st.x, sy: st.y, x: st.x, y: st.y, tx: o4[0] * N, ty: top, el: 0, T: r.travel }; this.stage = 'carry';
           this.wait = r.travel; this.phase = 'land'; this.status = 'Carrying block ' + (this.i + 1) + ' to band ' + (o4[0] + 1) + ', level ' + (o4[1] + 1);
         } else if (this.phase === 'land') {
           var o5 = this.order[this.i];
@@ -160,7 +167,13 @@ var Anim = (function () {
     overlay: function (sim) {
       if (!this.carry) return [];
       var N = this.N, S = this.shuttle;
-      return [{ kind: 'block', x: this.carry.b * N, y: this.carry.y, w: N, h: N, cells: S.cells }];
+      return [{ kind: 'block', x: this.carry.x, y: this.carry.y, w: N, h: N, cells: S.cells }];
+    },
+    staging: function (sim) { return { x: sim.w + 6, y: -this.N - 8 }; }, // where the shuttle is filled: above and to the right of the screen
+    machine: function (sim) {
+      var o = this.order && this.order[this.i], N = this.N;
+      return { kind: 'shuttle', stage: this.staging(sim), carrying: !!this.carry, dispensers: Math.max(1, Math.min(N, sim.rates.dispensers)),
+        target: o ? { x: o[0] * N, y: sim.h - (o[1] + 1) * N, w: N, h: N, band: o[0] + 1, level: o[1] + 1 } : null };
     },
     estimate: function (sim) {
       var r = sim.rates, N = this.N, blocks = Math.ceil(sim.w / N) * Math.ceil(sim.h / N), d = Math.max(1, Math.min(N, r.dispensers));
@@ -184,7 +197,7 @@ var Anim = (function () {
   /* 3. Instant: no machine, just shows the picture. */
   var instant = {
     id: 'instant', name: 'Instant', blurb: 'No machine: the picture appears at once.',
-    start: function () { this.status = 'Done'; },
+    stages: [], start: function () { this.status = 'Done'; this.stage = 'done'; },
     tick: function (sim) { sim.now.set(sim.goal); sim.falling = []; sim.dirty = true; },
     estimate: function () { return 0; }
   };

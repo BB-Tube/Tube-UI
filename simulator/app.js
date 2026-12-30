@@ -3,9 +3,10 @@
 const W = 300, H = 400, PAL = Pipe.PALETTE;
 const $ = id => document.getElementById(id);
 const view = $('view'), ctx = view.getContext('2d');
-const DEF = { mode:'kmeans', k:6, dither:'fs', strength:85, saturation:40, contrast:10, brightness:0, fit:'cover', look:'grid', enabled:[0,1,2,3,4,5,6,7], rot:0 };
+const DEF = { mode:'kmeans', k:6, dither:'fs', strength:85, saturation:40, contrast:10, brightness:0, fit:'stretch', look:'grid', enabled:[0,1,2,3,4,5,6,7], rot:0 };
 let S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('pix8.settings') || '{}')); } catch (e) {}
+if (!S.fitV2) { S.fit = 'stretch'; S.fitV2 = 1; } // stretch to fill became the default
 const hot = window.claude && window.claude.hot;
 if (hot && hot.data && hot.data.S) Object.assign(S, hot.data.S);
 hot && hot.snapshot && hot.snapshot(() => ({ S }));
@@ -42,10 +43,11 @@ function prepared() {
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
   const rot = ((S.rot % 360) + 360) % 360, sw = rot % 180 ? srcCanvas.height : srcCanvas.width, sh = rot % 180 ? srcCanvas.width : srcCanvas.height;
-  const sc = S.fit === 'cover' ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh);
+  // stretch: fill the whole 300x400 screen, squashing the photo if it has another shape; cover: fill and crop; contain: whole photo with bars
+  const sc = S.fit === 'cover' ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh), sx = S.fit === 'stretch' ? W / sw : sc, sy = S.fit === 'stretch' ? H / sh : sc;
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-  g.save(); g.translate(W / 2, H / 2); g.rotate(rot * Math.PI / 180); g.scale(sc, sc);
+  g.save(); g.translate(W / 2, H / 2); g.rotate(rot * Math.PI / 180); g.scale(rot % 180 ? sy : sx, rot % 180 ? sx : sy);
   g.drawImage(srcCanvas, -srcCanvas.width / 2, -srcCanvas.height / 2); g.restore();
   return g.getImageData(0, 0, W, H);
 }
@@ -68,8 +70,10 @@ $('samples').innerHTML = SAMPLES.map((s, i) => `<button data-i="${i}" aria-label
 [...$('samples').children].forEach((b, i) => { b.prepend(thumbOf(SAMPLES[i][1])); b.onclick = () => { S.rot = 0; setSource(SAMPLES[i][1], 'sample-' + SAMPLES[i][0].toLowerCase()); }; });
 
 /* ---------- 300x400 image + view ---------- */
-const RGB = PAL.map(p => p.rgb), EMPTY_I = RGB.length; RGB.push([24, 25, 30]); // last entry: an empty slot in build mode
-function shown() { if (!build.on) return frame; const n = build.sim.now, out = build.view; for (let i = 0; i < n.length; i++) out[i] = n[i] === 255 ? EMPTY_I : n[i]; return out; }
+const RGB = PAL.map(p => p.rgb), EMPTY_I = RGB.length; RGB.push([24, 25, 30]); // an empty slot in build mode
+const GHOST_I = RGB.length; for (let i = 0; i < 9; i++) RGB.push(RGB[i].map(v => Math.round(24 + v * 0.13))); // faint target colours for empty slots
+function shown() { if (!build.on) return frame; const n = build.sim.now, g = build.sim.goal, ghost = build.ghost, out = build.view;
+  for (let i = 0; i < n.length; i++) out[i] = n[i] !== 255 ? n[i] : ghost ? GHOST_I + g[i] : EMPTY_I; return out; }
 function paint300() {
   const id = ictx.createImageData(W, H), d = id.data, f = shown();
   for (let i = 0; i < W * H; i++) { const c = RGB[f[i]]; d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; }
@@ -79,10 +83,14 @@ let cam = { s: 1, x: 0, y: 0 }, fitS = 1, dpr = 1;
 function resize() {
   dpr = Math.min(3, window.devicePixelRatio || 1);
   const r = view.getBoundingClientRect(); view.width = Math.round(r.width * dpr); view.height = Math.round(r.height * dpr);
-  const was = fitS; fitS = Math.min(r.width / (W + 8), r.height / (H + 8));
+  const was = fitS; fitS = fitScale();
   if (cam.s === was || !cam.init) fit(); else draw();
 }
-function fit() { const r = view.getBoundingClientRect(); cam.s = fitS; cam.x = (r.width - W * cam.s) / 2; cam.y = (r.height - H * cam.s) / 2; cam.init = 1; draw(); }
+// in build mode the view also holds the machine: a rail above the screen and the shuttle's filling spot to its right
+function world() { return build.on ? { x0: -6, y0: -24, x1: W + (build.st.shuttle ? 20 : 6), y1: H + 6 } : { x0: -4, y0: -4, x1: W + 4, y1: H + 4 }; }
+const panelW = () => build.on && build.st.shuttle ? (view.getBoundingClientRect().width > 600 ? 210 : 136) : 0; // room kept free for the enlarged shuttle
+function fitScale() { const r = view.getBoundingClientRect(), b = world(); return Math.min((r.width - panelW()) / (b.x1 - b.x0), r.height / (b.y1 - b.y0)); }
+function fit() { const r = view.getBoundingClientRect(), b = world(); fitS = fitScale(); cam.s = fitS; cam.x = (r.width - panelW() - (b.x1 - b.x0) * cam.s) / 2 - b.x0 * cam.s; cam.y = (r.height - (b.y1 - b.y0) * cam.s) / 2 - b.y0 * cam.s; cam.init = 1; draw(); }
 const ledMask = document.createElement('canvas');
 function draw() {
   const cw = view.width, ch = view.height, s = cam.s * dpr, ox = cam.x * dpr, oy = cam.y * dpr;
@@ -127,8 +135,36 @@ function draw() {
   overlays(s, ox, oy);
   $('zlabel').textContent = Math.round(cam.s / fitS * 100) + '%';
 }
-function overlays(s, ox, oy) { // falling balls and a carried shuttle block, in build mode
+function label(text, x, y, color = '#e8e9ee', align = 'left') { ctx.font = `600 ${Math.round(12 * dpr)}px Archivo, system-ui, sans-serif`; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 3 * dpr; ctx.strokeStyle = 'rgba(13,14,17,.85)'; ctx.strokeText(text, x, y); ctx.fillStyle = color; ctx.fillText(text, x, y); }
+function machine(s, ox, oy) { // the parts that move balls, drawn in screen-cell units around the screen
+  const m = build.st.machine ? build.st.machine(build.sim) : null; if (!m) return;
+  const X = x => ox + x * s, Y = y => oy + y * s, railY = -4, acc = '#ff2e63', steel = '#9aa0ab';
+  ctx.fillStyle = steel; ctx.fillRect(X(-2), Y(railY) - 1.5 * dpr, (W + (m.kind === 'shuttle' ? 24 : 4)) * s, 3 * dpr); // top rail
+  if (m.kind === 'carriage') {
+    const cx = X(m.x + .5);
+    ctx.fillStyle = steel; ctx.fillRect(cx - 5 * s, Y(railY - 12), 10 * s, 9 * s);                     // hopper
+    ctx.beginPath(); ctx.moveTo(cx - 5 * s, Y(railY - 3)); ctx.lineTo(cx + 5 * s, Y(railY - 3)); ctx.lineTo(cx + s, Y(railY)); ctx.lineTo(cx - s, Y(railY)); ctx.fill();
+    if (m.target >= 0) { ctx.strokeStyle = acc; ctx.lineWidth = Math.max(1, dpr); ctx.strokeRect(X(m.target), Y(0), s, H * s); }
+    label('Dispenser', cx + 7 * s, Y(railY - 8)); return;
+  }
+  // shuttle: its filling spot to scale (the panel shows it enlarged) and the path to the target slot
+  const st = m.stage, N = 10, sh = build.st.shuttle;
+  if (!m.carrying && sh) {
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const v = sh.cells[y * N + x]; ctx.fillStyle = v === 255 ? '#18191e' : `rgb(${RGB[v]})`; ctx.fillRect(X(st.x + x), Y(st.y + y), Math.max(1, s - .5), Math.max(1, s - .5)); }
+    if (sh.flash > 0) { ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fillRect(X(st.x), Y(st.y), N * s, N * s); }
+  }
+  ctx.strokeStyle = steel; ctx.lineWidth = Math.max(1, dpr); ctx.strokeRect(X(st.x), Y(st.y), N * s, N * s);
+  label('Shuttle', X(st.x + N / 2), Y(st.y - 4), '#e8e9ee', 'center');
+  if (m.target) { const t = m.target;
+    ctx.setLineDash([4 * dpr, 4 * dpr]); ctx.strokeStyle = 'rgba(255,46,99,.8)'; ctx.lineWidth = 1.5 * dpr; ctx.beginPath();
+    ctx.moveTo(X(st.x + N / 2), Y(railY)); ctx.lineTo(X(t.x + N / 2), Y(railY)); ctx.lineTo(X(t.x + N / 2), Y(t.y)); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = acc; ctx.lineWidth = 2 * dpr; ctx.strokeRect(X(t.x), Y(t.y), N * s, N * s);
+    label('Band ' + t.band + ', level ' + t.level, X(t.x + N + 1), Y(t.y + N / 2), '#ffd0dc'); }
+}
+function overlays(s, ox, oy) { // the machine, falling balls and a carried shuttle block, in build mode
   if (!build.on) return;
+  machine(s, ox, oy);
   const sim = build.sim, r = Math.max(.5, s * .42);
   for (const b of sim.falling) { ctx.fillStyle = `rgb(${RGB[b.c]})`; ctx.beginPath(); ctx.arc(ox + (b.x + .5) * s, oy + (b.y + .5) * s, r, 0, 6.2832); ctx.fill(); }
   for (const o of (build.st.overlay ? build.st.overlay(sim) : [])) {
@@ -250,7 +286,7 @@ $('dlrow').onclick = async e => {
 $('copyh').onclick = async () => { try { await navigator.clipboard.writeText(cHeader()); toast('C array copied (60,000 bytes).'); } catch (e) { toast("Copy isn't allowed here."); } };
 
 /* ---------- build mode: balls into the screen ---------- */
-const build = { on: false, sim: new Anim.Sim(W, H), st: Anim.STRATEGIES[0], playing: true, speed: 60, view: new Uint8Array(W * H), last: 0 };
+const build = { on: false, sim: new Anim.Sim(W, H), st: Anim.STRATEGIES[1], playing: true, speed: 4, ghost: true, view: new Uint8Array(W * H), last: 0 };
 const RATE_UI = [ // [key, label, min, max, step, unit]
   ['dispense', 'Balls per second', 1, 30, 0.5, '/s'], ['dispensers', 'Dispensers', 1, 10, 1, ''], ['mistake', 'Mistakes', 0, 10, 0.5, '%'],
   ['camera', 'Camera check', 0.2, 5, 0.1, 's'], ['travel', 'Shuttle trip', 0.5, 10, 0.5, 's'], ['emptyCol', 'Empty a column', 0.5, 6, 0.5, 's']];
@@ -259,9 +295,9 @@ $('strat').innerHTML = Anim.STRATEGIES.map(st => `<button data-v="${st.id}" aria
 $('rates').innerHTML = RATE_UI.map(([k, l, mn, mx, st, u]) => `<div class="ctl"><label for="r-${k}">${l}</label><input type="range" id="r-${k}" min="${mn}" max="${mx}" step="${st}" value="${build.sim.rates[k]}"><output id="o-${k}">${build.sim.rates[k]}${u}</output></div>`).join('');
 RATE_UI.forEach(([k, , , , , u]) => { const el = $('r-' + k); el.oninput = () => { build.sim.rates[k] = +el.value; $('o-' + k).textContent = el.value + u; try { localStorage.setItem('pix8.rates', JSON.stringify(build.sim.rates)); } catch (e) {} estimates(); }; });
 function setMode(on) {
-  build.on = on; [...$('viewmode').children].forEach(b => b.setAttribute('aria-pressed', String((b.dataset.v === 'build') === on)));
-  $('buildCard').hidden = !on; $('buildbar').hidden = !on; $('shuttle').hidden = !(on && build.st.shuttle);
-  if (on && !build.started) restart(); paint300(); draw(); if (on) loop();
+  build.on = on; document.body.classList.toggle('building', on); [...$('viewmode').children].forEach(b => b.setAttribute('aria-pressed', String((b.dataset.v === 'build') === on)));
+  $('buildCard').hidden = !on; $('buildbar').hidden = !on; $('mpanel').hidden = !(on && build.st.shuttle);
+  if (on && !build.started) restart(); fit(); paint300(); draw(); if (on) loop();
 }
 $('viewmode').onclick = e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.v === 'build'); };
 $('strat').onclick = e => { const b = e.target.closest('button'); if (!b) return; build.st = Anim.STRATEGIES.find(x => x.id === b.dataset.v);
@@ -269,14 +305,22 @@ $('strat').onclick = e => { const b = e.target.closest('button'); if (!b) return
 function restart() {
   const sim = build.sim; sim.now.fill(255); sim.falling = []; sim.t = 0; sim.placed = 0; sim.rand = rngSeed(3); sim.dirty = true;
   build.st.start(sim); build.started = true; $('blurb').textContent = build.st.blurb;
-  $('shuttle').hidden = !(build.on && build.st.shuttle); estimates(); paint300(); draw(); loop();
+  $('stages').innerHTML = build.st.stages.map(([id, text], i) => `<li data-id="${id}"><b>${i + 1}</b>${text}</li>`).join('');
+  $('mpanel').hidden = !(build.on && build.st.shuttle); fit(); estimates(); paint300(); draw(); loop();
 }
 function rngSeed(seed) { let s = seed; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
 $('play').onclick = () => { build.playing = !build.playing; $('play').textContent = build.playing ? 'Pause' : 'Play'; loop(); };
 $('restart').onclick = restart;
+$('step').onclick = () => { // run until the machine moves on to its next stage, then pause
+  const sim = build.sim, st = build.st, from = st.stage; build.playing = false; $('play').textContent = 'Play'; sim.animate = true;
+  let n = 0; while (!sim.done() && st.stage === from && n++ < 4e5) st.tick(sim, 0.02);
+  if (from === st.stage) { n = 0; while (!sim.done() && n++ < 4e5 && st.stage === from) st.tick(sim, 0.02); }
+  for (const b of sim.falling) sim.land(b.x, b.row, b.c); sim.falling = []; paint300(); draw(); hud(); };
+$('ghost').onchange = e => { build.ghost = e.target.checked; paint300(); draw(); };
 $('finish').onclick = () => { const sim = build.sim; sim.animate = false; let n = 0; while (!sim.done() && n++ < 3e5) build.st.tick(sim, 30); sim.falling = []; paint300(); draw(); hud(); };
-const spd = $('speed'); spd.oninput = () => { build.speed = Math.round(Math.pow(10, +spd.value)); $('speedv').textContent = build.speed + '×'; };
-spd.value = Math.log10(build.speed); $('speedv').textContent = build.speed + '×';
+const sayX = v => (v < 1 ? v.toFixed(2).replace(/0$/, '') : Math.round(v)) + '×';
+const spd = $('speed'); spd.oninput = () => { const v = Math.pow(10, +spd.value); build.speed = v < 1 ? Math.round(v * 4) / 4 || 0.25 : Math.round(v); $('speedv').textContent = sayX(build.speed); loop(); };
+spd.value = Math.log10(build.speed); $('speedv').textContent = sayX(build.speed);
 function hms(t) { t = Math.round(t); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return h ? `${h} h ${m} min` : m ? `${m} min ${s} s` : `${s} s`; }
 function estimates() {
   const rows = Anim.STRATEGIES.filter(s => s.id !== 'instant').map(s => [s.name, s.estimate(build.sim)]), max = Math.max(...rows.map(r => r[1]), 1);
@@ -284,14 +328,19 @@ function estimates() {
 }
 function hud() {
   const sim = build.sim; $('bstat').textContent = build.st.status || '';
+  for (const li of $('stages').children) li.classList.toggle('on', li.dataset.id === build.st.stage);
   $('bclock').textContent = hms(sim.t) + ' · ' + sim.placed.toLocaleString() + ' balls placed';
   const st = build.st.shuttle, cv = $('shuttle');
-  if (st && !cv.hidden) {
-    const g = cv.getContext('2d'), n = 10, c = cv.width / n;
-    g.fillStyle = '#7d7f86'; g.fillRect(0, 0, cv.width, cv.height);
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = st.cells[y * n + x]; g.fillStyle = v === 255 ? '#18191e' : `rgb(${RGB[v]})`; g.fillRect(x * c + 1, y * c + 1, c - 2, c - 2); }
-    g.strokeStyle = '#ff2e63'; g.lineWidth = 3; st.wrong.forEach(x => g.strokeRect(x * c + 1.5, 1.5, c - 3, cv.height - 3));
-    if (st.flash > 0) { g.fillStyle = `rgba(255,255,255,${Math.min(.7, st.flash * 2)})`; g.fillRect(0, 0, cv.width, cv.height); }
+  if (st && !$('mpanel').hidden) {
+    const g = cv.getContext('2d'), n = 10, c = 28, tx = 20, ty = 70, d = Math.max(1, Math.min(n, sim.rates.dispensers)), stage = build.st.stage;
+    g.clearRect(0, 0, cv.width, cv.height);
+    g.fillStyle = '#9aa0ab'; for (let i = 0; i < d; i++) { const w = n * c / d, x = tx + i * w; g.beginPath(); g.moveTo(x + w * .1, 14); g.lineTo(x + w * .9, 14); g.lineTo(x + w / 2, 54); g.fill(); }
+    g.fillStyle = '#7d7f86'; g.fillRect(tx - 6, ty - 6, n * c + 12, n * c + 12);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = st.cells[y * n + x]; g.fillStyle = v === 255 ? '#18191e' : `rgb(${RGB[v]})`; g.beginPath(); g.arc(tx + (x + .5) * c, ty + (y + .5) * c, c * .42, 0, 6.2832); g.fill(); }
+    g.strokeStyle = '#ff2e63'; g.lineWidth = 4; st.wrong.forEach(x => g.strokeRect(tx + x * c + 1, ty - 3, c - 2, n * c + 6));
+    if (st.flash > 0) { g.fillStyle = `rgba(255,255,255,${Math.min(.6, st.flash * 2)})`; g.fillRect(tx - 6, ty - 6, n * c + 12, n * c + 12); }
+    const msg = { fill: 'Dispensers drop balls into the shuttle, bottom row up.', check: st.wrong.size ? 'Camera found wrong balls. Ringed columns get redone.' : 'Camera checks all 100 balls.', fix: 'Ringed columns are emptied and refilled.', carry: 'Shuttle rides the rail to its band.', drop: 'The block falls onto the block below it.', done: 'Picture finished.' }[stage] || '';
+    $('mtext').textContent = msg;
   }
 }
 let raf = 0;

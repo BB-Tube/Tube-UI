@@ -29,9 +29,18 @@ main{max-width:1240px;margin:0 auto;padding:0 12px 40px;display:grid;gap:14px}
 #viewmode{position:absolute;left:10px;top:10px;display:flex;gap:4px;background:rgba(13,14,17,.8);padding:4px;border-radius:12px}
 #viewmode button{font:600 14px Archivo,sans-serif;color:var(--ink);background:none;border:0;border-radius:9px;min-height:36px;padding:0 12px;cursor:pointer}
 #viewmode button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-#shuttle{position:absolute;right:10px;top:10px;width:96px;height:96px;border-radius:8px;border:1px solid var(--line)}
+#mpanel{position:absolute;right:10px;top:10px;width:190px;background:rgba(22,23,28,.92);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:13px;color:var(--dim)}
+#mpanel b{display:block;color:var(--ink);font-size:14px;margin-bottom:6px}#mpanel canvas{width:168px;height:187px;display:block}#mpanel span{display:block;margin-top:6px;min-height:36px}
+@media(max-width:600px){#mpanel{width:120px;padding:6px}#mpanel canvas{width:106px;height:118px}#mpanel b{font-size:12px}#mpanel span{display:none}}
 #buildbar{position:absolute;left:10px;right:10px;bottom:62px;font-size:13px;color:#d5d7de;text-shadow:0 1px 2px #000;pointer-events:none}
 #buildbar b{display:block;font-size:14px;color:#fff}
+#stages{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:4px}
+#stages li{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--dim);padding:6px 8px;border-radius:9px}
+#stages li b{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#2a2d36;color:var(--ink);font-size:12px;flex:none}
+#stages li.on{background:#2a2d36;color:var(--ink)}#stages li.on b{background:var(--acc)}
+.tog{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--dim);margin-top:10px;min-height:32px}
+.tog input{width:18px;height:18px;accent-color:var(--acc)}
+@media(min-width:900px){body.building main{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}body.building #stage{height:calc(100vh - 70px)}}
 .erow{display:grid;grid-template-columns:8.5em minmax(0,1fr) 6.5em;gap:10px;align-items:center;font-size:14px;margin:6px 0}
 .erow .bar i{background:var(--acc)}.erow b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
 #zlabel{position:absolute;left:12px;bottom:14px;font-size:13px;color:var(--dim)}
@@ -90,7 +99,7 @@ input[type=file]{display:none}
   <div id="stage">
     <canvas id="view" aria-label="Simulated 300 by 400 pixel display"></canvas>
     <div id="viewmode"><button data-v="picture" aria-pressed="true">Picture</button><button data-v="build" aria-pressed="false">Build</button></div>
-    <canvas id="shuttle" width="200" height="200" hidden aria-label="The 10 by 10 shuttle"></canvas>
+    <div id="mpanel" hidden><b>Shuttle, enlarged</b><canvas id="shuttle" width="360" height="400" aria-label="The 10 by 10 shuttle with its dispensers and camera"></canvas><span id="mtext"></span></div>
     <div id="buildbar" hidden><b id="bstat"></b><span id="bclock"></span></div>
     <div id="busy">Working…</div>
     <div id="zlabel"></div>
@@ -116,16 +125,19 @@ input[type=file]{display:none}
     </section>
 
     <section class="card" id="buildCard" hidden>
-      <h2>Build animation</h2>
+      <h2>How the balls get into the screen</h2>
       <div class="seg" id="strat"></div>
       <p class="note" id="blurb"></p>
-      <div class="row" style="margin-top:10px"><button class="btn primary" id="play">Pause</button><button class="btn" id="restart">Start over</button><button class="btn" id="finish">Skip to end</button></div>
-      <div class="ctl"><label for="speed">Speed</label><input type="range" id="speed" min="0" max="3.7" step="0.05"><output id="speedv"></output></div>
+      <ol id="stages"></ol>
+      <div class="row" style="margin-top:10px"><button class="btn primary" id="play">Pause</button><button class="btn" id="step">Next stage</button><button class="btn" id="restart">Start over</button><button class="btn" id="finish">Skip to end</button></div>
+      <label class="tog"><input type="checkbox" id="ghost" checked> Show the target picture faintly in empty slots</label>
+      <p class="note">On the screen: the pink outline is where the next block or column goes, the dashed line is the shuttle's path along the top rail, and dark slots are still empty. A pink ring on the shuttle marks a column the camera found wrong.</p>
+      <div class="ctl"><label for="speed">Speed</label><input type="range" id="speed" min="-0.6" max="3.7" step="0.05"><output id="speedv"></output></div>
       <div class="field">Machine rates</div>
       <div id="rates"></div>
       <div class="field">Time to build a full 300×400 picture from empty</div>
       <div id="est"></div>
-      <p class="note">Estimates come from the rates above. 9 balls per second matches the sorter speed logged for the ball tube in 2023. Changing the photo mid-build only redoes the columns or blocks that differ.</p>
+      <p class="note">Speed below 1× is slow motion. Estimates come from the rates above. 9 balls per second matches the sorter speed logged for the ball tube in 2023. Changing the photo mid-build only redoes the columns or blocks that differ.</p>
     </section>
 
     <section class="card">
@@ -155,8 +167,9 @@ input[type=file]{display:none}
       <div class="ctl"><label for="contrast">Contrast</label><input type="range" id="contrast" min="-50" max="80" value="10"><output id="cv">10</output></div>
       <div class="ctl"><label for="brightness">Brightness</label><input type="range" id="brightness" min="-50" max="50" value="0"><output id="bv">0</output></div>
       <div class="seg" id="fit">
-        <button data-v="cover" aria-pressed="true">Fill and crop</button>
-        <button data-v="contain" aria-pressed="false">Fit whole photo</button>
+        <button data-v="stretch" aria-pressed="true">Stretch to fill</button>
+        <button data-v="cover" aria-pressed="false">Crop to fill</button>
+        <button data-v="contain" aria-pressed="false">Fit with bars</button>
       </div>
       <h2 style="margin-top:14px">Look</h2>
       <div class="seg" id="look">
