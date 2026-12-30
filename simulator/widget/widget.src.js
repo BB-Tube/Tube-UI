@@ -133,8 +133,17 @@ widget = {
         round("fast-forward", "Fill the whole screen", "fillAll", undefined, { hidden: v.done, width: 40, height: 40 }),
         round("caret-right", "Next picture", "photo", { by: 1 }, { width: 40, height: 40 })));
     const fitW = (bw, bh) => Math.min(bw, bh * v.w / v.h);
-    if (f === "large") { const sw = fitW(w - 90 - 12, h + 4);
-      return HStack({ ...ROOT, spacing: 12 }, VStack({ width: w - 90 - 12, maxHeight: "infinity", frameAlign: "top" }, screen(v, sw)), side(90)); }
+    if (f === "large") { // the screen runs almost to the widget edges (16 pt), the controls sit in one row under it
+      const row = 40, gap = 8, edge = 16, sw = fitW(W - 2 * edge, H - 2 * edge - row - gap);
+      return ZStack({ ...ROOT, fullBleed: true, padding: 0 }, VStack({ spacing: gap, padding: { vertical: edge }, ...FULL },
+        screen(v, sw),
+        HStack({ spacing: 8, height: row, padding: { horizontal: 16 }, maxWidth: "infinity" },
+          t(filledBlocks(v) + " of " + v.blocks + " blocks", 15, "semibold", { ...LEFT, padding: { leading: 4 }, contentTransition: "numericText", minScale: 0.87 }),
+          v.done ? round("arrow-counter-clockwise", "Start over", "reset", undefined, { width: 40, height: 40, color: GROUND, background: INK, clip: "circle" })
+            : round("play", "Step the shuttle", "step", undefined, { width: 40, height: 40, color: GROUND, background: INK, clip: "circle" }),
+          round("arrow-down", "Drop next block", "dropBlock", undefined, { hidden: v.done, width: 40, height: 40 }),
+          round("fast-forward", "Fill the whole screen", "fillAll", undefined, { hidden: v.done, width: 40, height: 40 }),
+          round("caret-right", "Next picture", "photo", { by: 1 }, { width: 40, height: 40 })))); }
     if (f === "extraWide") { const cw = (w - 32) / 2, sw = fitW(cw - 90 - 12, h + 4);
       return HStack({ ...ROOT, spacing: 32 }, HStack({ spacing: 12, width: cw, maxHeight: "infinity" }, VStack({ width: cw - 102, maxHeight: "infinity", frameAlign: "top" }, screen(v, sw)), side(90)),
         VStack({ align: "leading", spacing: 12, width: cw, maxHeight: "infinity", frameAlign: "topLeading" }, t("Shuttle", 17, "semibold"),
