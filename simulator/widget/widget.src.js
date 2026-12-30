@@ -19,7 +19,7 @@ const ROOT = { containerBackground: { linear: [GROUND, GROUND] }, tint: ACCENT, 
 // Each is a scale model of its screen (one dot here stands for 5x5 balls). Codes 0-7: black white red green blue cyan magenta yellow.
 const PHOTOS = /*@FRAMES*/;
 const COLORS = ["#000000", "#FFFFFF", "#FF0000", "#00FF00", "#0000FF", "#00FFFF", "#FF00FF", "#FFFF00", "#808080"];
-const BEZEL = "#7D7F86", SLOT = "#56585E", N = 10, MAXDOTS = 60;
+const BEZEL = "#7D7F86", SLOT = "#56585E", N = 10, MAXDOTS = 80;
 const SHUTTLE = Anim.STRATEGIES.find(x => x.id === "shuttle");
 const RATES = { dispense: 9, dispensers: 10, mistake: 4, camera: 1.5, travel: 3, emptyCol: 2 };
 const seeded = seed => { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; };
