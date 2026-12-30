@@ -44,8 +44,9 @@ function replay(photo, steps, run) {
     SHUTTLE.tick(sim, 0.05);
     if (SHUTTLE.stage !== before) ended++;
   }
-  if (!snap) snap = ended >= steps && last ? last : take();
-  snap.done = snap.stage === "done" || (SHUTTLE.stage === "done" && ended < steps);
+  const done = SHUTTLE.stage === "done"; // the last drop ends the build: show the finished picture, not the moment before it
+  if (!snap) snap = ended >= steps && last && !done ? last : take();
+  snap.done = done;
   snap.w = p.w; snap.h = p.h; snap.photo = photo;
   return (CACHE[key] = snap);
 }
