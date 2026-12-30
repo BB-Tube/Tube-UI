@@ -1,0 +1,20 @@
+{
+ "harness": "1.1",
+ "name": "Ball display",
+ "prompt": "iPhone widgets for my ball display: a large widget showing the screen with balls dropping into place, a small widget showing the 10 by 10 shuttle being filled, making mistakes, emptying individual columns until it is right, verifying with a camera, then dropping into the big screen, and a small widget for selecting the photo. The screen is square 300 by 300 by default and can be other sizes; photos are stretched to fill.",
+ "look": {
+  "level": 4,
+  "style": "Display bezel",
+  "idea": "The screen filling up, one 10x10 block at a time",
+  "hero": "the screen as dots in a grey bezel",
+  "verdict": "Filling / Camera check / Done",
+  "archetype": "board",
+  "palette": "deep green ground, white ink, yellow accent ring, grey bezel",
+  "type": "default"
+ },
+ "hosts": [],
+ "location": false,
+ "settings": [],
+ "connector": null,
+ "updates": []
+}

@@ -29,12 +29,20 @@ Open http://localhost:5180. The server also prints an address for your phone on 
 | `worker.js` | Runs the pipeline off the main thread. |
 | `serve.mjs` | Tiny static server for `npm run dev`. |
 | `test/run.mjs` | Node tests. |
+| `widget/` | iPhone widget source and its build step. |
 
 ## Add a build strategy
 
 Copy one of the objects in `anim.js`, give it a new `id` and `name`, write `start(sim)`, `tick(sim, dt)` and `estimate(sim)`,
 and add it to `STRATEGIES`. The menu and the time comparison pick it up by themselves.
 `sim.goal` is the target frame, `sim.now` the screen (255 = empty), `sim.drop(x, row, color)` drops one ball and `sim.land(...)` places one at once.
+
+## iPhone widget
+
+`npm run widget` builds the iPhone widget into `widget/out/` from the simulator's own code:
+`anim.js` goes in unchanged (the widget's shuttle is the simulator's shuttle) and `pipeline.js` makes its pictures,
+stretched to fill a 300×300 screen. To add your own photo, press Copy widget frame in the simulator, save the line as
+`widget/frames/<name>.txt`, and build again. The widget shows each picture as a scale model, one dot per 5×5 balls.
 
 ## Hardware export
 
