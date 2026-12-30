@@ -5,7 +5,7 @@
 const settingsOf = ctx => ctx.settings ?? Object.fromEntries(Object.entries(widget.settings).map(([key, s]) => [key, s.default]));
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" };
 const P = (light, dark) => ({ light, dark }), LEFT = { maxWidth: "infinity", frameAlign: "leading" };
-const GROUND = P("#03642B", "#01421A"), WELL = P("#015122", "#003011"), INK = P("#FFFFFF", "#FFFFFF"), GRAY = P("#FFFFFFC7", "#FFFFFFB8"), ACCENT = P("#EFDD71", "#EFDD71");
+const GROUND = P("#ECE9E3", "#26272C"), WELL = P("#DCD8D0", "#34363C"), INK = P("#1F2024", "#F1F2F5"), GRAY = P("#1F2024B3", "#F1F2F5B8"), ACCENT = P("#C8285E", "#FF7AA2"); // soft stone ground, pink marks
 const t = (s, font, weight, o = {}) => Text(String(s), { font, weight, color: INK, lineLimit: 1, ...o });
 const second = (s, font = 15, o = {}) => t(s, font, "regular", { color: GRAY, ...o });
 const pill = (label, color, o) => HStack({ clip: "capsule", ...o }, t(label, o.font ?? 15, "semibold", { color }));
@@ -81,9 +81,10 @@ function screen(v, w) {
 // the shuttle: 10x10 balls, wrong columns ringed after a camera check
 function shuttle(v, d) {
   const cell = (d - 8) / N, show = v.stage !== "drop" && !v.done, rings = v.stage === "check" || v.stage === "fix" || (v.stage === "fill" && v.wrong.length) ? v.wrong : [];
-  return ZStack({ align: "topLeading", width: d, height: d, background: WELL, cornerRadius: 8, label: rings.length ? "Shuttle, " + cols(rings).toLowerCase() + " flagged" : "Shuttle" },
-    Dots({ data: Array.from(v.cells, c => (show && c !== 255 ? COLORS[c] : 0)), columns: N, gap: 0.18, shape: "circle", empty: { color: "#FFFFFF", opacity: 0.16 }, width: d - 8, height: d - 8, offset: { x: 4, y: 4 } }),
-    rings.map(x => RoundedRectangle({ stroke: ACCENT, lineWidth: 2, radius: 4, width: cell + 2, height: d - 6, offset: { x: 3 + x * cell, y: 3 } })));
+  // padding (not offset) keeps the whole 10x10 tray inside its plate on every side
+  return ZStack({ align: "topLeading", padding: 4, background: WELL, cornerRadius: 8, label: rings.length ? "Shuttle, " + cols(rings).toLowerCase() + " flagged" : "Shuttle" },
+    Dots({ data: Array.from(v.cells, c => (show && c !== 255 ? COLORS[c] : 0)), columns: N, gap: 0.18, shape: "circle", empty: { color: INK, opacity: 0.14 }, width: d - 8, height: d - 8 }),
+    rings.map(x => RoundedRectangle({ stroke: ACCENT, lineWidth: 2, radius: 4, width: cell + 2, height: d - 6, offset: { x: x * cell - 1, y: -1 } })));
 }
 function thumb(photo, h) { const p = PHOTOS[photo], step = Math.max(1, Math.ceil(Math.max(p.w, p.h) / 30)), cw = Math.ceil(p.w / step), ch = Math.ceil(p.h / step), data = [];
   for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) data.push(COLORS[+p.d[y * step * p.w + x * step]]);
