@@ -1,0 +1,10 @@
+{
+  "name": "pixel-display-simulator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "8-color 300x400 pixel display simulator: k-means, dithering and ball-drop build animations",
+  "scripts": {
+    "dev": "node serve.mjs",
+    "test": "node test/run.mjs"
+  }
+}
