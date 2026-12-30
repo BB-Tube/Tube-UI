@@ -91,6 +91,7 @@ code{background:#2a2d36;border-radius:5px;padding:1px 5px;font-size:13px;overflo
 input[type=file]{display:none}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#f1f2f5;color:#16171c;padding:9px 14px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw}
 #toast.on{opacity:1}
+.in-app .on-claude{display:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -204,15 +205,17 @@ input[type=file]{display:none}
         <button class="btn" data-dl="h">C header .h</button>
       </div>
       <div class="row" style="margin-top:8px"><button class="btn" id="copyh">Copy C array</button><button class="btn" id="copyw">Copy widget frame</button></div>
+      <div class="on-claude">
       <h2 style="margin-top:16px">For your phone</h2>
       <div class="row"><button class="btn primary" id="savePhone" hidden>Save for phone</button></div>
       <p class="note" id="phoneNote">Checking saved photos…</p>
       <p class="note">Every photo you load is saved here by itself, at the screen size and settings you picked. Ask Claude to update the widget and it picks them up.</p>
+      </div>
       <p class="note">Copy widget frame gives a version of this picture at up to 160 dots a side for the iPhone widget. The .bin holds 2 pixels per byte (45,000 bytes for 300×300), high nibble first, rows top to bottom. Codes: 0 black, 1 white, 2 red, 3 green, 4 blue, 5 cyan, 6 magenta, 7 yellow, 8 grey.</p>
     </section>
   </div>
 
-  <details style="grid-column:1/-1">
+  <details class="on-claude" style="grid-column:1/-1">
     <summary>How the whole thing runs on your phone</summary>
     <div class="flow"><span>Photo or camera</span><em>→</em><span>Fit to the screen size</span><em>→</em><span>Color boost</span><em>→</em><span>K-means in OKLab</span><em>→</em><span>Map clusters to 8 colors</span><em>→</em><span>Dither</span><em>→</em><span>Index frame</span><em>→</em><span>Grid render · gallery · .bin</span></div>
     <h3>1. Your photo is read on the phone</h3>
