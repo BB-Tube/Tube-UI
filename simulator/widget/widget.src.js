@@ -96,8 +96,8 @@ const stepButton = (v, o = {}) => v.done ? main("Start over", "reset", undefined
 widget = {
   layout: 2,
   initialState: { photo: 0, steps: 0 },
-  settings: { option: { title: "Small widget shows", type: "list", choices: ["Shuttle", "Photo picker"], default: "Shuttle" } },
-  leftOut: { small: ["dropBlock", "fillAll", "photo"], medium: ["photo", "fillAll", "dropBlock"] },
+  settings: { option: { title: "Small widget shows", type: "list", choices: ["Shuttle", "Controls", "Photo picker"], default: "Shuttle" } },
+  leftOut: { small: ["dropBlock", "fillAll", "photo"], medium: ["photo", "fillAll", "dropBlock"], large: ["photo", "fillAll", "dropBlock"] },
   actions: {
     step(ctx) { const s = ctx.state; if (s.steps < stagesUntilDone(s.photo % PHOTOS.length).length) s.steps++; },
     dropBlock(ctx) { const s = ctx.state, list = stagesUntilDone(s.photo % PHOTOS.length); let n = s.steps; while (n < list.length && list[n] !== "drop") n++; s.steps = Math.min(list.length, n + 1); },
@@ -115,10 +115,19 @@ widget = {
         HStack({ spacing: 8, height: 36, margin: { horizontal: -4, bottom: -4 }, padding: { top: 2 } },
           main("Next", "photo", { by: 1 }, { height: 36, maxWidth: "infinity" }), round("caret-left", "Previous picture", "photo", { by: -1 }, { width: 36, height: 36 })));
     }
-    if (f === "small") { const d = h + 4 - 36 - 8 - 18 - 6;
+    if (f === "small" && settingsOf(ctx).option === "Controls") { // just the controls: they drive every other copy
+      return VStack({ ...ROOT, spacing: 8 },
+        VStack({ align: "leading", spacing: 2, ...LEFT }, t(filledBlocks(v) + " of " + v.blocks + " blocks", 15, "semibold", { contentTransition: "numericText", minScale: 0.87 }), second(short, 13, { minScale: 0.87 })),
+        HStack({ height: 36, margin: { horizontal: -4 } }, stepButton(v, { height: 36, maxWidth: "infinity" })),
+        HStack({ spacing: 8, height: 32, margin: { horizontal: -4, bottom: -4 } },
+          round("arrow-down", "Drop next block", "dropBlock", undefined, { hidden: v.done, maxWidth: "infinity" }),
+          round("fast-forward", "Fill the whole screen", "fillAll", undefined, { hidden: v.done, maxWidth: "infinity" }),
+          round("caret-right", "Next picture", "photo", { by: 1 }, { maxWidth: "infinity" })));
+    }
+    if (f === "small") { // just the shuttle; tapping it steps the shuttle, or starts over when the picture is done
+      const d = h - 18 - 6;
       return VStack({ ...ROOT, spacing: 6 }, t(short, 15, "semibold", { ...LEFT, minScale: 0.87, height: 18 }),
-        HStack({ spacing: 10, height: d, ...LEFT }, shuttle(v, d), VStack({ align: "leading", spacing: 4, ...FULL, frameAlign: "topLeading" }, second("Block", 13), t(v.done ? "Done" : (v.i + 1) + "/" + v.blocks, 15, "semibold", { minScale: 0.87 }))),
-        HStack({ height: 36, margin: { horizontal: -4, bottom: -4 }, padding: { top: 2 } }, stepButton(v, { height: 36, maxWidth: "infinity" }))); }
+        Button({ action: v.done ? "reset" : "step" }, HStack({ height: d, ...LEFT, frameAlign: "center" }, shuttle(v, d)))); }
     if (f === "medium") { const sw = Math.min(h, h * v.w / v.h, 140), d = h - 36 - 8;
       return HStack({ ...ROOT, spacing: 12 }, screen(v, sw),
         VStack({ spacing: 8, ...FULL }, HStack({ spacing: 10, height: d, ...LEFT }, shuttle(v, d),
@@ -133,17 +142,9 @@ widget = {
         round("fast-forward", "Fill the whole screen", "fillAll", undefined, { hidden: v.done, width: 40, height: 40 }),
         round("caret-right", "Next picture", "photo", { by: 1 }, { width: 40, height: 40 })));
     const fitW = (bw, bh) => Math.min(bw, bh * v.w / v.h);
-    if (f === "large") { // the screen runs almost to the widget edges (16 pt), the controls sit in one row under it
-      const row = 40, gap = 8, edge = 16, sw = fitW(W - 2 * edge, H - 2 * edge - row - gap);
-      return ZStack({ ...ROOT, fullBleed: true, padding: 0 }, VStack({ spacing: gap, padding: { vertical: edge }, ...FULL },
-        screen(v, sw),
-        HStack({ spacing: 8, height: row, padding: { horizontal: 16 }, maxWidth: "infinity" },
-          t(filledBlocks(v) + " of " + v.blocks + " blocks", 15, "semibold", { ...LEFT, padding: { leading: 4 }, contentTransition: "numericText", minScale: 0.87 }),
-          v.done ? round("arrow-counter-clockwise", "Start over", "reset", undefined, { width: 40, height: 40, color: GROUND, background: INK, clip: "circle" })
-            : round("play", "Step the shuttle", "step", undefined, { width: 40, height: 40, color: GROUND, background: INK, clip: "circle" }),
-          round("arrow-down", "Drop next block", "dropBlock", undefined, { hidden: v.done, width: 40, height: 40 }),
-          round("fast-forward", "Fill the whole screen", "fillAll", undefined, { hidden: v.done, width: 40, height: 40 }),
-          round("caret-right", "Next picture", "photo", { by: 1 }, { width: 40, height: 40 })))); }
+    if (f === "large") { // just the screen, almost to the edges; tapping it steps the shuttle, or starts over when done
+      const sw = fitW(W - 32, H - 32);
+      return ZStack({ ...ROOT, fullBleed: true, padding: 0 }, Button({ action: v.done ? "reset" : "step" }, screen(v, sw))); }
     if (f === "extraWide") { const cw = (w - 32) / 2, sw = fitW(cw - 90 - 12, h + 4);
       return HStack({ ...ROOT, spacing: 32 }, HStack({ spacing: 12, width: cw, maxHeight: "infinity" }, VStack({ width: cw - 102, maxHeight: "infinity", frameAlign: "top" }, screen(v, sw)), side(90)),
         VStack({ align: "leading", spacing: 12, width: cw, maxHeight: "infinity", frameAlign: "topLeading" }, t("Shuttle", 17, "semibold"),
