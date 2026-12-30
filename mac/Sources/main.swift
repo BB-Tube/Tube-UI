@@ -186,8 +186,10 @@ import UniformTypeIdentifiers
     }
 }
 
-let app = NSApplication.shared
-let delegate = AppDelegate()
-app.delegate = delegate
-app.setActivationPolicy(.accessory) // a menu bar icon, nothing in the Dock
-app.run()
+// this file starts on the main thread, which the compiler has to be told
+MainActor.assumeIsolated {
+    let app = NSApplication.shared, delegate = AppDelegate()
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory) // a menu bar icon, nothing in the Dock
+    withExtendedLifetime(delegate) { app.run() } // the app doesn't keep its delegate alive by itself
+}
