@@ -30,4 +30,11 @@ for (const st of Anim.STRATEGIES) ok(`${st.name} builds the whole picture`, () =
   st.start(sim); let i = 0; while (!sim.done() && i++ < 1e6) st.tick(sim, 5);
   assert.ok(sim.done()); if (st.id !== 'instant') assert.ok(Math.abs(sim.t - st.estimate(sim)) / sim.t < 0.1, 'estimate within 10%');
 });
+for (const st of Anim.STRATEGIES) ok(`${st.name} finishes after the picture changes mid-build`, () => {
+  const sim = new Anim.Sim(100, 100); sim.goal.fill(2); sim.animate = false; st.start(sim);
+  for (let i = 0; i < 1e6 && sim.placed < 3000 && st.id !== 'instant'; i++) st.tick(sim, 1);
+  for (let y = 0; y < 100; y++) sim.goal.fill(4, y * 100, y * 100 + 50); // the left half changes
+  const right = sim.now.filter((c, i) => i % 100 >= 50 && c === 2).length; if (st.id !== 'instant') sim.clearColumn = (f => function (x) { assert.ok(x < 50, 'keeps the unchanged half'); f.call(this, x); })(sim.clearColumn);
+  let i = 0; while (!sim.done() && i++ < 1e6) st.tick(sim, 1); assert.ok(sim.done()); if (st.id === 'shuttle') assert.ok(right > 0);
+});
 console.log(n + ' tests passed');

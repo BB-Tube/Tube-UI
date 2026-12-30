@@ -16,7 +16,7 @@ npm run dev
 ```
 
 Open http://localhost:5180. The server also prints an address for your phone on the same Wi-Fi.
-`npm test` runs the pipeline and animation tests. Node 18 or newer is all you need; there is nothing to install.
+`npm test` runs the pipeline, animation, server and widget build tests. Node 18 or newer is all you need; there is nothing to install.
 
 ## Files
 
@@ -28,7 +28,8 @@ Open http://localhost:5180. The server also prints an address for your phone on 
 | `samples.js` | Built-in sample pictures, all original drawings made in code. |
 | `worker.js` | Runs the pipeline off the main thread. |
 | `serve.mjs` | Tiny static server for `npm run dev`. |
-| `test/run.mjs` | Node tests. |
+| `test/run.mjs` | Pipeline and animation tests. |
+| `test/tools.mjs` | Dev server and widget build tests. |
 | `widget/` | iPhone widget source and its build step. |
 
 ## Add a build strategy

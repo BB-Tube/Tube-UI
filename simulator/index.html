@@ -146,7 +146,7 @@ input[type=file]{display:none}
       <ol id="stages"></ol>
       <div class="row" style="margin-top:10px"><button class="btn primary" id="play">Start build</button><button class="btn" id="rush">Rush</button><button class="btn" id="skip">Skip 10%</button><button class="btn" id="step" hidden>Next stage</button><button class="btn" id="restart" hidden>Start over</button><button class="btn" id="finish" hidden>Skip to end</button></div>
       <label class="tog"><input type="checkbox" id="ghost" checked> Show the target picture faintly in empty slots</label>
-      <p class="note">A finished picture stays until you press Rebuild. On the screen: the pink outline is where the next block or column goes, the dashed line is the shuttle's path along the top rail, and dark slots are still empty. A pink ring on the shuttle marks a column the camera found wrong.</p>
+      <p class="note">A finished picture stays until you press Next picture. On the screen: the pink outline is where the next block or column goes, the dashed line is the shuttle's path along the top rail, and dark slots are still empty. A pink ring on the shuttle marks a column the camera found wrong.</p>
       <div class="ctl"><label for="speed">Speed</label><input type="range" id="speed" min="-0.6" max="3.7" step="0.05"><output id="speedv"></output></div>
       <div class="field">Machine rates</div>
       <div id="rates"></div>
@@ -208,15 +208,15 @@ input[type=file]{display:none}
       <div class="row"><button class="btn primary" id="savePhone" hidden>Save for phone</button></div>
       <p class="note" id="phoneNote">Checking saved photos…</p>
       <p class="note">Every photo you load is saved here by itself, at the screen size and settings you picked. Ask Claude to update the widget and it picks them up.</p>
-      <p class="note">Copy widget frame gives a version of this picture at up to 120 dots a side for the iPhone widget. The .bin holds 2 pixels per byte (45,000 bytes for 300×300), high nibble first, rows top to bottom. Codes: 0 black, 1 white, 2 red, 3 green, 4 blue, 5 cyan, 6 magenta, 7 yellow, 8 grey.</p>
+      <p class="note">Copy widget frame gives a version of this picture at up to 160 dots a side for the iPhone widget. The .bin holds 2 pixels per byte (45,000 bytes for 300×300), high nibble first, rows top to bottom. Codes: 0 black, 1 white, 2 red, 3 green, 4 blue, 5 cyan, 6 magenta, 7 yellow, 8 grey.</p>
     </section>
   </div>
 
   <details style="grid-column:1/-1">
     <summary>How the whole thing runs on your phone</summary>
     <div class="flow"><span>Photo or camera</span><em>→</em><span>Fit to the screen size</span><em>→</em><span>Color boost</span><em>→</em><span>K-means in OKLab</span><em>→</em><span>Map clusters to 8 colors</span><em>→</em><span>Dither</span><em>→</em><span>Index frame</span><em>→</em><span>Grid render · gallery · .bin</span></div>
-    <h3>1. Input stays on the phone</h3>
-    <p>The photo picker reads the file straight into the browser, so nothing is uploaded. The page shrinks it to about 1200 px, applies your rotation, then stretches, crops or fits it to the screen size you picked.</p>
+    <h3>1. Your photo is read on the phone</h3>
+    <p>The photo picker reads the file straight into the browser, and all the picture work happens there. When you are signed in on claude.ai, a converted copy and a 24×24 preview of each photo are also saved in this page's database, so Claude can put them on your widget. Anywhere else, nothing is uploaded. The page shrinks it to about 1200 px, applies your rotation, then stretches, crops or fits it to the screen size you picked.</p>
     <h3>2. The pipeline runs in a Web Worker</h3>
     <p>All the math lives in one plain JavaScript file with no page code in it, so the same file runs in a background worker here and in Node for tests. Each run takes roughly 20 to 80 ms for 120,000 pixels, so sliders update live without freezing the page.</p>
     <ul>
@@ -227,7 +227,7 @@ input[type=file]{display:none}
     <h3>3. Rendering</h3>
     <p>The frame is drawn into a canvas the size of the screen, then scaled up with smoothing off. Once a cell is 4 device pixels or bigger, the grid lines or LED dots are painted on top, and only the visible part is drawn, so pinch zoom stays smooth.</p>
     <h3>4. Storage</h3>
-    <p>Saved frames go in the phone browser's IndexedDB: the 120 KB frame, a small copy of the source photo and your settings, so a frame can be reopened and re-tuned. Settings are kept in localStorage. Both live only in this browser on this phone.</p>
+    <p>Your photos go in the phone browser's IndexedDB: the converted frame and a small copy of the source photo, so it can be built again. Settings are kept in localStorage. Both live only in this browser on this phone; the only thing stored elsewhere is the claude.ai copy for the widget described in step 1.</p>
     <h3>5. Home screen and offline</h3>
     <p>This page runs inside Claude's viewer, which doesn't allow the service worker an offline app needs. To make it a true home-screen app, the same files can be hosted as a small static site (for example on Cloudflare Pages with your portfolio) with a manifest and a service worker that caches the page, so it opens offline like an app.</p>
     <h3>6. Build animations are plug-ins</h3>

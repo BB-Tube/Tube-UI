@@ -5,7 +5,8 @@
 //   plus every frame you saved from the simulator's "Copy widget frame" button into widget/frames/*.txt.
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-const require = createRequire(import.meta.url), here = new URL('.', import.meta.url).pathname;
+import { fileURLToPath } from 'node:url';
+const require = createRequire(import.meta.url), here = fileURLToPath(new URL('.', import.meta.url));
 const { frames } = require('./sample-frames.cjs');
 const args = process.argv.slice(2), noSamples = args.includes('--no-samples'), outArg = args.find(a => !a.startsWith('--'));
 const photos = noSamples ? [] : Object.entries(frames(60, 60, ['Sunset', 'Bubbles', 'Test card'])).map(([name, d]) => ({ name, w: 60, h: 60, d }));
@@ -20,9 +21,16 @@ for (const f of existsSync(here + 'frames') ? readdirSync(here + 'frames').filte
 }
 const anim = readFileSync(here + '../anim.js', 'utf8').replace(/\nif \(typeof module[^\n]*\n?$/, '\n');
 const src = readFileSync(here + 'widget.src.js', 'utf8').replace('/*@ANIM*/', anim.trim());
-let code, side; // the largest picture size, up to 160 dots a side, that keeps the widget under its 64 KB
-for (side of [160, 150, 140, 130, 120, 110, 100, 90, 80, 70, 60, 50, 40]) {
-  code = src.replace('/*@FRAMES*/', () => JSON.stringify(photos.map(p => shrink(p, side)).map(p => ({ ...p, d: pack(p.d) })))); if (code.length < 64000) break; }
-const out = outArg || here + 'out'; if (!photos.length) throw new Error('no pictures: add frames to widget/frames or drop --no-samples'); mkdirSync(out, { recursive: true }); writeFileSync(out + '/widget.js', code);
+if (!photos.length) throw new Error('no pictures: add frames to widget/frames or drop --no-samples');
+// the largest picture size, up to 160 dots a side, that keeps the widget under its 64 KB; the original-photo previews go only if nothing fits with them
+const LIMIT = 64000, SIDES = [160, 150, 140, 130, 120, 110, 100, 90, 80, 70, 60, 50, 40];
+const make = (side, previews) => src.replace('/*@FRAMES*/', () => JSON.stringify(photos.map(p => shrink(p, side)).map(({ o, ...p }) => ({ ...p, d: pack(p.d), ...(previews && o ? { o } : {}) }))));
+let code, side, size;
+search: for (const previews of [true, false]) for (side of SIDES) {
+  code = make(side, previews); size = Buffer.byteLength(code);
+  if (size <= LIMIT) { if (!previews) console.warn('left out the original-photo previews so that ' + photos.length + ' pictures fit'); break search; }
+}
+if (size > LIMIT) { console.error(`${photos.length} pictures don't fit in the widget: ${size.toLocaleString()} bytes at the smallest size, limit ${LIMIT.toLocaleString()}. Remove some from widget/frames. Nothing was written.`); process.exit(1); }
+const out = outArg || here + 'out'; mkdirSync(out, { recursive: true }); writeFileSync(out + '/widget.js', code);
 const json = JSON.parse(readFileSync(here + 'widget.json', 'utf8')); writeFileSync(out + '/widget.json', JSON.stringify(json, null, 1));
-console.log(`widget.js: ${code.length.toLocaleString()} bytes (limit 65,536), ${photos.length} pictures, up to ${side} dots a side -> ${out}`);
+console.log(`widget.js: ${size.toLocaleString()} bytes (limit 65,536), ${photos.length} pictures, up to ${side} dots a side -> ${out}`);

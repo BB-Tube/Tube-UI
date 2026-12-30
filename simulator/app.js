@@ -20,7 +20,7 @@ const img300 = document.createElement('canvas'); img300.width = W; img300.height
 const ictx = img300.getContext('2d');
 
 /* ---------- worker ---------- */
-let worker = null, busy = false, queued = false, jobId = 0;
+let worker = null, busy = false, queued = false, jobId = 0, job = null;
 try { worker = new Worker('worker.js'); worker.onmessage = e => finish(e.data); worker.onerror = () => { worker = null; busy = false; process(); }; } catch (e) { worker = null; }
 function opts() {
   return { mode:S.mode, k:S.k, dither:S.dither, strength:S.strength/100, saturation:S.saturation, contrast:S.contrast, brightness:S.brightness, enabled:S.enabled.length ? S.enabled : [0,1], seed:7 };
@@ -31,12 +31,18 @@ function process() {
   busy = true; $('busy').classList.add('on');
   const src = prepared();
   const msg = { id: ++jobId, buf: src.data.buffer, w: W, h: H, o: opts() };
+  job = { w: W, h: H };
   if (worker) worker.postMessage(msg, [msg.buf]);
-  else setTimeout(() => { const r = Pipe.run(new Uint8ClampedArray(msg.buf), W, H, msg.o); finish({ idx: r.idx.buffer, used: r.used, clusters: r.clusters, count: r.count }); }, 0);
+  else setTimeout(() => { const r = Pipe.run(new Uint8ClampedArray(msg.buf), msg.w, msg.h, msg.o); finish({ idx: r.idx.buffer, used: r.used, clusters: r.clusters, count: r.count }); }, 0);
 }
 function finish(r) {
+  if (job.w !== W || job.h !== H) { busy = queued = false; process(); return; } // the screen size changed while this ran
   frame = new Uint8Array(r.idx); result = r; busy = false;
-  build.sim.goal.set(frame); build.sim.dirty = true; if (build.on) { build.playing = false; build.fresh = true; if (build.startNext) { build.startNext = false; restart(); build.fresh = false; build.playing = true; } playLabel(); } // a new picture waits for a press
+  const sim = build.sim, midBuild = sim.placed > 0 && !build.fresh && !sim.done();
+  sim.goal.set(frame); sim.dirty = true; build.playing = false; // a new picture waits for a press
+  build.fresh = !midBuild && !sim.done(); // mid-build, Resume keeps the balls and redoes only what differs; otherwise the next build starts empty
+  if (build.startNext) { build.startNext = false; restart(); build.fresh = false; build.playing = true; }
+  playLabel();
   autoSave();
   if (build.on) loop();
   paint300(); draw(); showMap();
@@ -44,16 +50,16 @@ function finish(r) {
 }
 
 /* ---------- source image ---------- */
-function prepared() {
+function prepared(from = srcCanvas) {
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
-  const rot = ((S.rot % 360) + 360) % 360, sw = rot % 180 ? srcCanvas.height : srcCanvas.width, sh = rot % 180 ? srcCanvas.width : srcCanvas.height;
+  const rot = ((S.rot % 360) + 360) % 360, sw = rot % 180 ? from.height : from.width, sh = rot % 180 ? from.width : from.height;
   // stretch: fill the whole screen, squashing the photo if it has another shape; cover: fill and crop; contain: whole photo with bars
   const sc = S.fit === 'cover' ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh), sx = S.fit === 'stretch' ? W / sw : sc, sy = S.fit === 'stretch' ? H / sh : sc;
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
   g.save(); g.translate(W / 2, H / 2); g.rotate(rot * Math.PI / 180); g.scale(rot % 180 ? sy : sx, rot % 180 ? sx : sy);
-  g.drawImage(srcCanvas, -srcCanvas.width / 2, -srcCanvas.height / 2); g.restore();
+  g.drawImage(from, -from.width / 2, -from.height / 2); g.restore();
   return g.getImageData(0, 0, W, H);
 }
 function setSource(canvas, name) { emptyUI(false); srcCanvas = canvas; srcName = name; process(); const o = $('orig'), g = o.getContext('2d'); g.clearRect(0, 0, o.width, o.height); g.drawImage(canvas, 0, 0, o.width, o.height); }
@@ -238,7 +244,7 @@ function frameThumb(idx, fw = 300, fh = 400) { const c = document.createElement(
   for (let i = 0; i < fw * fh; i++) { const p = RGB[idx[i]]; id.data.set([p[0], p[1], p[2], 255], i * 4); } g.putImageData(id, 0, 0); return c; }
 async function renderGallery() {
   const items = await all(), el = $('gallery'); el.innerHTML = '';
-  items.forEach(it => { const b = document.createElement('button'); b.setAttribute('aria-label', 'Open saved frame ' + it.name);
+  items.forEach(it => { const b = document.createElement('button'); b.setAttribute('aria-label', it.name + ', press and hold to remove');
     const c = frameThumb(new Uint8Array(it.idx), it.w || 300, it.h || 400); b.appendChild(c); const s = document.createElement('span'); s.textContent = it.name; b.appendChild(s);
     let hold; b.onpointerdown = () => { hold = setTimeout(() => { hold = 'x'; delFrame(it); }, 650); };
     b.onpointerup = b.onpointerleave = () => { if (hold !== 'x') clearTimeout(hold); };
@@ -255,13 +261,25 @@ function openFrame(it) {
   frame = new Uint8Array(it.idx); result = { clusters: it.clusters || [], count: countOf(frame) }; paint300(); draw(); showMap();
 }
 function countOf(f) { const c = new Array(PAL.length).fill(0); f.forEach(v => c[v]++); return c; }
+function printOf(canvas) { // tells photos apart by content: the size plus a hash of every pixel
+  const d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data; let a = 2166136261, b = 5381;
+  for (let i = 0; i < d.length; i++) { a = Math.imul(a ^ d[i], 16777619); b = Math.imul(b, 33) + d[i] | 0; }
+  return canvas.width + 'x' + canvas.height + ':' + (a >>> 0) + ':' + (b >>> 0);
+}
 // every photo you import is kept here; the build picks one of these at random, never a sample
 async function keepPhoto(canvas, name) {
-  if (!db) return; const items = await all(); if (items.some(it => it.name === name)) return;
+  if (!db) return;
+  // the picture for the gallery is made here from this photo, because the worker's result isn't in yet
+  const w = W, h = H, idx = Pipe.run(prepared(canvas).data, w, h, opts()).idx, print = printOf(canvas), items = await all();
+  const rename = n => { if (srcCanvas === canvas) srcName = n; };
+  const same = items.find(it => it.print === print); if (same) { rename(same.name); return; } // this very photo is already here
+  // phones reuse names like image.jpg, so another photo with a taken name gets a number (short enough for the widget's 20 characters)
+  const taken = new Set(items.map(it => it.name)), base = name; for (let n = 2; taken.has(name); n++) name = base.slice(0, 16) + ' ' + n;
+  rename(name);
   if (items.length >= 40) { toast('Your photos hold 40. Press and hold one to remove it.'); return; }
   const c = document.createElement('canvas'), m = Math.min(1, 800 / Math.max(canvas.width, canvas.height)); c.width = Math.round(canvas.width * m); c.height = Math.round(canvas.height * m);
   c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
-  c.toBlob(blob => { tx('readwrite').put({ id: Date.now(), name, w: W, h: H, idx: frame.slice().buffer, src: blob }).onsuccess = () => renderGallery(); }, 'image/jpeg', .85);
+  c.toBlob(blob => { tx('readwrite').put({ id: Date.now(), name, print, w, h, idx: idx.buffer, src: blob }).onsuccess = () => renderGallery(); }, 'image/jpeg', .85);
 }
 function openPhoto(it) { return new Promise(res => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); S.rot = 0; setSource(c, it.name); res(true); }; im.onerror = () => res(false); im.src = URL.createObjectURL(it.src); }); }
 async function randomPhoto(start) {
@@ -327,7 +345,7 @@ function restart() {
 }
 function rngSeed(seed) { let s = seed; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
 // a build only starts when you press Start build or Rebuild; it then plays slowly by itself, and Rush speeds it up
-function playLabel() { const sim = build.sim; $('play').textContent = build.playing ? 'Pause' : sim.done() && sim.placed ? 'Next picture' : sim.placed ? 'Resume' : 'Start build';
+function playLabel() { const sim = build.sim; $('play').textContent = build.playing ? 'Pause' : build.fresh ? 'Start build' : sim.done() && sim.placed ? 'Next picture' : sim.placed ? 'Resume' : 'Start build';
   $('rush').textContent = build.speed >= build.fast ? 'Slow down' : 'Rush'; }
 $('play').onclick = () => { const sim = build.sim; if (!build.playing && sim.done() && sim.placed) { randomPhoto(true); return; } if (!build.playing && (sim.done() || build.fresh)) { restart(); build.fresh = false; } build.playing = !build.playing; playLabel(); loop(); };
 $('skip').onclick = () => { // jump 10% further into the build, then carry on as before
@@ -399,7 +417,7 @@ function widgetFrame() { // the picture at up to 160 dots a side; the widget bui
 }
 $('copyw').onclick = async () => {
   if (!srcCanvas) return;
-  const f = widgetFrame(), text = f.name + ':' + f.w + 'x' + f.h + ':' + f.d;
+  const f = widgetFrame(), text = f.name + ':' + f.w + 'x' + f.h + ':' + f.d + ':' + f.o;
   try { await navigator.clipboard.writeText(text); toast('Widget frame copied. Paste it to Claude to add this photo to the widget.'); } catch (e) { toast("Copy isn't allowed here."); }
 };
 function prepared300() { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(prepared(), 0, 0); return c; }
@@ -431,7 +449,7 @@ function sizeUI() { [...$('sizes').children].forEach(b => b.setAttribute('aria-p
 function setSize(w, h, keepFrame) {
   w = clampSize(w); h = clampSize(h); const same = w === W && h === H; W = w; H = h; S.w = w; S.h = h; store(); sizeUI(); if (same) return;
   img300.width = W; img300.height = H; frame = new Uint8Array(W * H);
-  const rates = build.sim.rates; build.sim = new Anim.Sim(W, H); Object.assign(build.sim.rates, rates); build.view = new Uint8Array(W * H); build.started = false;
+  const rates = build.sim.rates; build.sim = new Anim.Sim(W, H); Object.assign(build.sim.rates, rates); build.view = new Uint8Array(W * H); build.started = false; build.playing = false;
   if (build.on) restart(); estimates(); fit(); if (!keepFrame) process();
 }
 $('sizes').onclick = e => { const b = e.target.closest('button'); if (b) setSize(+b.dataset.w, +b.dataset.h); };
