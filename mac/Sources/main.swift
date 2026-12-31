@@ -3,21 +3,22 @@ import ServiceManagement
 import UniformTypeIdentifiers
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private static let speeds: [(String, TimeInterval)] = [("Slow (90 minutes)", 5400), ("Medium (30 minutes)", 1800), ("Fast (7 minutes)", 420)]
-    private static let sizes: [(String, Int)] = [("Small", 6), ("Medium", 10), ("Large", 16)]
+    private static let speeds: [(String, TimeInterval)] = [("Slow (4 hours)", 14400), ("Medium (1 hour)", 3600), ("Fast (15 minutes)", 900)]
+    private static let sizes: [(String, Int)] = [("Tiny", 3), ("Small", 5), ("Medium", 8), ("Large", 12)]
     private static let rest: TimeInterval = 600 // a finished picture stays this long
 
     private let defaults = UserDefaults.standard
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("BallDesktop/Photos", isDirectory: true)
     private var windows: [DesktopWindow] = []
-    private var schedule = Schedule(start: Date(), duration: 5400, pausedAt: nil)
+    private var schedule = Schedule(start: Date(), duration: 14400, pausedAt: nil)
     private var photo: String? // file name in `folder`; nil is the built-in sunset
     private var endTimer: Timer?
     private var awake = true
     private var loading = 0
 
-    private var cell: Int { defaults.object(forKey: "cell") as? Int ?? 10 }
+    private var cell: Int { defaults.object(forKey: "cell") as? Int ?? 5 }
+    private var filling: Bool { defaults.bool(forKey: "filling") }
     private var dimmed: Bool { defaults.object(forKey: "dimmed") as? Bool ?? true }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -29,6 +30,7 @@ import UniformTypeIdentifiers
 
         if let data = defaults.data(forKey: "schedule"), let saved = try? JSONDecoder().decode(Schedule.self, from: data) {
             schedule = saved
+            if !Self.speeds.contains(where: { $0.1 == saved.duration }) { schedule.change(duration: Self.speeds[0].1, at: Date()) }
             photo = defaults.string(forKey: "photo")
         } else {
             photo = photos().randomElement()
@@ -48,7 +50,7 @@ import UniformTypeIdentifiers
 
     private func rebuild() {
         windows.forEach { $0.close() }
-        windows = NSScreen.screens.map { DesktopWindow(screen: $0, cell: cell) }
+        windows = NSScreen.screens.map { DesktopWindow(screen: $0) }
         for window in windows {
             window.setDimmed(dimmed)
             window.visibilityChanged = { [weak self] in self?.refresh() }
@@ -66,13 +68,13 @@ import UniformTypeIdentifiers
     /// Makes the picture for each screen in the background, then shows it.
     private func loadPicture() {
         loading += 1
-        let this = loading, url = photo.map { folder.appendingPathComponent($0) }, grids = windows.map(\.grid)
+        let this = loading, url = photo.map { folder.appendingPathComponent($0) }, rooms = windows.map(\.room), cell = cell, filling = filling
         DispatchQueue.global(qos: .utility).async {
-            let pictures = grids.map { Picture.balls(photo: url, grid: $0) ?? Picture.balls(photo: nil, grid: $0) }
+            let pictures = rooms.map { Picture.balls(photo: url, room: $0, cell: cell, filling: filling) ?? Picture.balls(photo: nil, room: $0, cell: cell, filling: filling) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard this == self.loading else { return }
-                    for (window, balls) in zip(self.windows, pictures) { if let balls { window.show(balls) } }
+                    for (window, picture) in zip(self.windows, pictures) { if let picture { window.show(picture.balls, in: picture.grid, filling: filling) } }
                     self.refresh()
                 }
             }
@@ -138,6 +140,7 @@ import UniformTypeIdentifiers
         for (i, s) in Self.speeds.enumerated() { add(s.0, #selector(setSpeed), to: speed, tag: i, on: s.1 == schedule.duration) }
         let size = submenu("Ball Size")
         for s in Self.sizes { add(s.0, #selector(setSize), to: size, tag: s.1, on: s.1 == cell) }
+        add("Fill the Screen (Crops Photos)", #selector(toggleFilling), to: menu, on: filling)
         add("Dim the Picture", #selector(toggleDim), to: menu, on: dimmed)
         add("Open at Login", #selector(toggleLogin), to: menu, on: SMAppService.mainApp.status == .enabled)
         menu.addItem(.separator())
@@ -175,7 +178,9 @@ import UniformTypeIdentifiers
         refresh()
     }
 
-    @objc private func setSize(_ sender: NSMenuItem) { defaults.set(sender.tag, forKey: "cell"); rebuild() }
+    @objc private func setSize(_ sender: NSMenuItem) { defaults.set(sender.tag, forKey: "cell"); loadPicture() }
+
+    @objc private func toggleFilling() { defaults.set(!filling, forKey: "filling"); loadPicture() }
 
     @objc private func toggleDim() { defaults.set(!dimmed, forKey: "dimmed"); windows.forEach { $0.setDimmed(dimmed) } }
 

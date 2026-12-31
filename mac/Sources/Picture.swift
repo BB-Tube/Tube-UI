@@ -13,10 +13,17 @@ enum Picture {
     })
     """
 
-    /// `photo` nil gives the built-in sunset. Returns nil if the photo can't be read.
-    static func balls(photo: URL?, grid: Grid) -> [UInt8]? {
+    /// `photo` nil gives the built-in sunset, which has the shape of the room. Returns nil if the photo can't be read.
+    static func balls(photo: URL?, room: CGSize, cell: Int, filling: Bool) -> (grid: Grid, balls: [UInt8])? {
         autoreleasepool {
-            guard let pixels = draw(photo: photo, grid: grid),
+            var image: CGImage?
+            if let photo {
+                image = read(photo, size: Int(max(room.width, room.height)) / cell * 4)
+                if image == nil { return nil }
+            }
+            let aspect = image.map { Double($0.width) / Double($0.height) } ?? room.width / room.height
+            let grid = Grid(width: room.width, height: room.height, cell: cell, aspect: aspect, filling: filling)
+            guard let pixels = draw(image, grid: grid),
                   let script = Bundle.main.url(forResource: "pipeline", withExtension: "js"),
                   let source = try? String(contentsOf: script, encoding: .utf8),
                   let js = JSContext() else { return nil }
@@ -24,12 +31,23 @@ enum Picture {
             let numbers = pixels.map { NSNumber(value: $0) }
             guard let text = js.evaluateScript(convert)?.call(withArguments: [numbers, grid.cols, grid.rows])?.toString() else { return nil }
             let balls = text.utf8.map { $0 &- 48 }
-            return balls.count == grid.cols * grid.rows && balls.allSatisfy { $0 < 8 } ? balls : nil
+            return balls.count == grid.cols * grid.rows && balls.allSatisfy { $0 < 8 } ? (grid, balls) : nil
         }
     }
 
-    /// The photo at one pixel per ball, cropped to fill the grid. RGBA, rows from the top.
-    private static func draw(photo: URL?, grid: Grid) -> [UInt8]? {
+    /// The photo, no larger than needed.
+    private static func read(_ photo: URL, size: Int) -> CGImage? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true, // turns phone photos the right way up
+            kCGImageSourceThumbnailMaxPixelSize: size,
+        ]
+        guard let source = CGImageSourceCreateWithURL(photo as CFURL, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    /// The photo at one pixel per ball, covering the grid. RGBA, rows from the top.
+    private static func draw(_ image: CGImage?, grid: Grid) -> [UInt8]? {
         let w = grid.cols, h = grid.rows
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
@@ -37,14 +55,7 @@ enum Picture {
         context.interpolationQuality = .high
         context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: w, height: h))
-        if let photo {
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true, // turns phone photos the right way up
-                kCGImageSourceThumbnailMaxPixelSize: max(w, h) * 4,
-            ]
-            guard let source = CGImageSourceCreateWithURL(photo as CFURL, nil),
-                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        if let image {
             let scale = max(Double(w) / Double(image.width), Double(h) / Double(image.height))
             let iw = Double(image.width) * scale, ih = Double(image.height) * scale
             context.draw(image, in: CGRect(x: (Double(w) - iw) / 2, y: (Double(h) - ih) / 2, width: iw, height: ih))

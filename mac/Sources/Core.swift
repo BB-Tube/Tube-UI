@@ -1,15 +1,23 @@
 import Foundation
 
-/// The desktop as a grid of balls, built from 10x10 blocks. It covers the whole screen; what sticks out is cut off at the top and the sides.
+/// The picture on the desktop as a grid of balls, built from 10x10 blocks.
 struct Grid: Equatable {
     static let block = 10
     let cell: Int // points per ball
     let cols: Int
     let rows: Int
 
-    init(width: Double, height: Double, cell: Int) {
+    /// The room is in points, `aspect` is the photo's width over its height.
+    /// Whole photo: the largest grid of the photo's shape that fits in the room. Filling: covers the room, and what sticks out is cut off.
+    init(width: Double, height: Double, cell: Int, aspect: Double, filling: Bool) {
         let side = Double(cell * Grid.block)
         self.cell = cell
+        guard filling else {
+            let w = min(width, height * aspect)
+            cols = max(1, Int(w / side)) * Grid.block
+            rows = max(1, Int(w / aspect / side)) * Grid.block
+            return
+        }
         cols = max(1, Int((width / side).rounded(.up))) * Grid.block
         rows = max(1, Int((height / side).rounded(.up))) * Grid.block
     }
@@ -58,11 +66,11 @@ struct Schedule: Codable, Equatable {
     }
 }
 
-/// The picture on the desktop, one pixel per ball: balls that are in, and a faint preview where they are still missing.
+/// The picture on the desktop, one pixel per ball. Where balls are still missing it is plain dark.
 struct Board {
     static let colors: [(UInt32, UInt32, UInt32)] = [(0, 0, 0), (255, 255, 255), (255, 0, 0), (0, 255, 0), (0, 0, 255), (0, 255, 255), (255, 0, 255), (255, 255, 0)]
     private static let full = colors.map { pack($0.0, $0.1, $0.2) }
-    private static let faint = colors.map { pack(24 + $0.0 * 13 / 100, 25 + $0.1 * 13 / 100, 30 + $0.2 * 13 / 100) }
+    private static let empty = pack(13, 14, 17)
     private static func pack(_ r: UInt32, _ g: UInt32, _ b: UInt32) -> UInt32 { (r | g << 8 | b << 16 | 255 << 24).littleEndian }
 
     let grid: Grid
@@ -74,11 +82,11 @@ struct Board {
         precondition(goal.count == grid.cols * grid.rows)
         self.grid = grid
         self.goal = goal
-        pixels = goal.map { Board.faint[Int($0)] }
+        pixels = Array(repeating: Board.empty, count: goal.count)
     }
 
     mutating func place(upTo count: Int) {
-        if count < placed { pixels = goal.map { Board.faint[Int($0)] }; placed = 0 }
+        if count < placed { pixels = Array(repeating: Board.empty, count: goal.count); placed = 0 }
         while placed < min(count, grid.blocks) {
             let o = grid.origin(placed)
             for y in o.y..<o.y + Grid.block { for x in o.x..<o.x + Grid.block { pixels[y * grid.cols + x] = Board.full[Int(goal[y * grid.cols + x])] } }

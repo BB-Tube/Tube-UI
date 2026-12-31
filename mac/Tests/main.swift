@@ -7,12 +7,19 @@ func ok(_ name: String, _ test: () -> Bool) {
     passed += 1
     print("ok", name)
 }
-let grid = Grid(width: 1728, height: 1117, cell: 10), t0 = Date(timeIntervalSince1970: 0)
+let grid = Grid(width: 1728, height: 1117, cell: 10, aspect: 1.5, filling: true), t0 = Date(timeIntervalSince1970: 0)
 
-ok("grid covers the screen in whole blocks") {
-    [(1728.0, 1117.0), (1440, 900), (2560, 1440), (100, 100)].allSatisfy { w, h in [6, 10, 16].allSatisfy { cell in
-        let g = Grid(width: w, height: h, cell: cell)
+ok("filling covers the screen in whole blocks") {
+    [(1728.0, 1117.0), (1440, 900), (2560, 1440), (100, 100)].allSatisfy { w, h in [3, 5, 8, 12].allSatisfy { cell in
+        let g = Grid(width: w, height: h, cell: cell, aspect: 0.75, filling: true)
         return Double(g.cols * cell) >= w && Double(g.rows * cell) >= h && Double((g.cols - 10) * cell) < w && Double((g.rows - 10) * cell) < h
+    } }
+}
+ok("a whole photo fits on the screen and keeps its shape") {
+    [0.5, 0.75, 1, 1.5, 3].allSatisfy { aspect in [3, 5, 8, 12].allSatisfy { cell in
+        let g = Grid(width: 1470, height: 919, cell: cell, aspect: aspect, filling: false), side = Double(cell * 10)
+        let w = Double(g.cols * cell), h = Double(g.rows * cell), full = min(1470, 919 * aspect)
+        return w <= full && full - w < side && h <= full / aspect && full / aspect - h < side
     } }
 }
 ok("blocks go in from the bottom left and cover every ball once") {
@@ -38,6 +45,7 @@ ok("a build ends with the whole picture, also after going back") {
     let goal = (0..<grid.cols * grid.rows).map { UInt8($0 * 7 % 8) }
     var step = Board(grid: grid, goal: goal), jump = step
     let empty = step.pixels
+    guard Set(empty).count == 1 else { return false } // nothing of the picture shows before its balls are in
     for n in 1...grid.blocks { step.place(upTo: n) }
     jump.place(upTo: grid.blocks)
     guard step.pixels == jump.pixels, zip(step.pixels, empty).allSatisfy({ $0 != $1 }), step.block(3)[0] == step.pixels[(grid.rows - 10) * grid.cols + 30] else { return false }
