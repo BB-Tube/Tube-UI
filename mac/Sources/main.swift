@@ -14,6 +14,7 @@ import UniformTypeIdentifiers
     private var schedule = Schedule(start: Date(), duration: 14400, pausedAt: nil)
     private var photo: String? // file name in `folder`; nil is the built-in sunset
     private var endTimer: Timer?
+    private var finishedTimer: Timer? // runs while the desktop shows the finished picture
     private var awake = true
     private var loading = 0
 
@@ -49,6 +50,7 @@ import UniformTypeIdentifiers
     @objc private func screensChanged() { if windows.map(\.screenFrame) != NSScreen.screens.map(\.frame) { rebuild() } }
 
     private func rebuild() {
+        if finishedTimer != nil { toggleFinished() }
         windows.forEach { $0.close() }
         windows = NSScreen.screens.map { DesktopWindow(screen: $0) }
         for window in windows {
@@ -68,7 +70,7 @@ import UniformTypeIdentifiers
     /// Makes the picture for each screen in the background, then shows it.
     private func loadPicture() {
         loading += 1
-        let this = loading, url = photo.map { folder.appendingPathComponent($0) }, rooms = windows.map(\.room), cell = cell, filling = filling
+        let this = loading, url = photo.map { folder.appendingPathComponent($0) }, cell = cell, filling = filling, rooms = windows.map { $0.room(filling: filling) }
         DispatchQueue.global(qos: .utility).async {
             let pictures = rooms.map { Picture.balls(photo: url, room: $0, cell: cell, filling: filling) ?? Picture.balls(photo: nil, room: $0, cell: cell, filling: filling) }
             DispatchQueue.main.async {
@@ -99,6 +101,7 @@ import UniformTypeIdentifiers
 
     private func startNext() {
         let all = photos(), others = all.filter { $0 != photo }
+        if finishedTimer != nil { toggleFinished() }
         photo = others.randomElement() ?? all.first
         schedule = Schedule(start: Date(), duration: schedule.duration, pausedAt: nil)
         save()
@@ -129,7 +132,18 @@ import UniformTypeIdentifiers
         }
         let status = NSMenuItem(title: "\(Int(schedule.progress(at: Date()) * 100))% built", action: nil, keyEquivalent: "")
         status.isEnabled = false
+        if let picture = windows.first?.finished { // what it will look like, without having to uncover the desktop
+            let scale = min(240 / CGFloat(picture.width), 200 / CGFloat(picture.height)), size = NSSize(width: CGFloat(picture.width) * scale, height: CGFloat(picture.height) * scale)
+            let view = NSImageView(image: NSImage(cgImage: picture, size: size)), holder = NSView(frame: NSRect(x: 0, y: 0, width: 268, height: size.height + 12))
+            view.frame = NSRect(x: (268 - size.width) / 2, y: 6, width: size.width, height: size.height)
+            view.setAccessibilityLabel("The finished picture")
+            holder.addSubview(view)
+            let preview = NSMenuItem()
+            preview.view = holder
+            menu.addItem(preview)
+        }
         menu.addItem(status)
+        add("Show Finished Picture", #selector(toggleFinished), to: menu, on: finishedTimer != nil)
         add(schedule.pausedAt == nil ? "Pause" : "Resume", #selector(togglePause), to: menu)
         add("Next Picture", #selector(next), to: menu)
         menu.addItem(.separator())
@@ -151,6 +165,14 @@ import UniformTypeIdentifiers
         if schedule.pausedAt == nil { schedule.pause(at: Date()) } else { schedule.resume(at: Date()) }
         save()
         refresh()
+    }
+
+    /// Shows the finished picture on the desktop for 10 seconds, or goes back to the build at once.
+    @objc private func toggleFinished() {
+        let on = finishedTimer == nil
+        finishedTimer?.invalidate()
+        finishedTimer = on ? Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.toggleFinished() } } : nil
+        windows.forEach { $0.setShowsFinished(on) }
     }
 
     @objc private func next() { startNext() }

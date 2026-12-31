@@ -32,6 +32,27 @@ ok("each block is due exactly at its time") {
     return (1...grid.blocks).allSatisfy { let d = s.date(of: $0, of: grid.blocks); return s.placed(of: grid.blocks, at: d) == $0 && s.placed(of: grid.blocks, at: d - 1) == $0 - 1 }
         && s.placed(of: grid.blocks, at: t0 + 1e6) == grid.blocks && s.placed(of: grid.blocks, at: t0 - 100) == 0
 }
+ok("the shuttle fills row by row, then its block is due") {
+    let s = Schedule(start: t0, duration: 900, pausedAt: nil), n = 300
+    var now = t0, seen: [Int] = [], want: [Int] = [] // blocks in * 100 + rows full
+    for block in 0..<3 {
+        for row in 1...10 { want.append(block * 100 + row) }
+        want.append((block + 1) * 100)
+    }
+    for _ in want {
+        guard let next = s.nextChange(of: n, after: now, rows: true), next > now else { return false }
+        now = next
+        seen.append(s.placed(of: n, at: now) * 100 + s.rows(of: n, at: now))
+    }
+    guard seen == want else { return false }
+    let end = t0 + 900
+    guard s.rows(of: n, at: end) == 0, s.nextChange(of: n, after: end, rows: true) == nil else { return false }
+    var paused = s
+    paused.pause(at: t0 + 10)
+    guard paused.nextChange(of: n, after: t0 + 20, rows: true) == nil else { return false }
+    guard let whole = s.nextChange(of: n, after: t0 + 1, rows: false) else { return false }
+    return abs(whole.timeIntervalSince(t0) - 3) < 0.001
+}
 ok("pause, resume and speed keep the place in the build") {
     var s = Schedule(start: t0, duration: 1000, pausedAt: nil)
     s.pause(at: t0 + 400)

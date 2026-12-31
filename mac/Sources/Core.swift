@@ -45,6 +45,22 @@ struct Schedule: Codable, Equatable {
         min(blocks, Int(progress(at: now) * Double(blocks) + 1e-6))
     }
 
+    /// How many of the shuttle's 10 rows are full for the block that is due next. It is full a little before it leaves.
+    func rows(of blocks: Int, at now: Date) -> Int {
+        let at = progress(at: now) * Double(blocks), next = placed(of: blocks, at: now)
+        return next == blocks ? 0 : min(Grid.block, max(0, Int((at - Double(next)) / Schedule.rowShare + 1e-6)))
+    }
+
+    /// The next moment that something changes: a row of the shuttle, or a block that is due.
+    func nextChange(of blocks: Int, after now: Date, rows showsRows: Bool) -> Date? {
+        let next = placed(of: blocks, at: now), full = rows(of: blocks, at: now)
+        guard pausedAt == nil, next < blocks else { return nil }
+        let share = showsRows && full < Grid.block ? Double(full + 1) * Schedule.rowShare : 1
+        return start.addingTimeInterval(duration * (Double(next) + share) / Double(blocks))
+    }
+
+    private static let rowShare = 0.09
+
     /// When block number `count` is in.
     func date(of count: Int, of blocks: Int) -> Date { start.addingTimeInterval(duration * Double(count) / Double(blocks)) }
 
@@ -93,6 +109,8 @@ struct Board {
             placed += 1
         }
     }
+
+    var finished: [UInt32] { goal.map { Board.full[Int($0)] } }
 
     func block(_ i: Int) -> [UInt32] {
         let o = grid.origin(i)
